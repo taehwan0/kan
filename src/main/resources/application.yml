@@ -1,0 +1,21 @@
+spring:
+  datasource:
+    url: ${KAN_DB_URL:jdbc:mysql://localhost:3306/kan?useSSL=false&serverTimezone=UTC&characterEncoding=UTF-8}
+    username: ${KAN_DB_USER:kan}
+    password: ${KAN_DB_PASSWORD:kan}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+server:
+  port: ${SERVER_PORT:8080}
+
+kan:
+  auto-archive:
+    enabled: ${KAN_AUTO_ARCHIVE:true}
+
+logging:
+  level:
+    root: INFO
+    org.buddy.kan: DEBUG

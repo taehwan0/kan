@@ -1,0 +1,10 @@
+spring:
+  datasource:
+    url: jdbc:tc:mysql:8.0:///kan?TC_INITSCRIPT=db/migration/V1__initial.sql
+    driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
+  flyway:
+    enabled: false
+
+kan:
+  auto-archive:
+    enabled: true
