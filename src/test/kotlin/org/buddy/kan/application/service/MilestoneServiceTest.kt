@@ -11,7 +11,10 @@ import org.buddy.kan.domain.milestone.Milestone
 import org.buddy.kan.domain.milestone.MilestoneException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import org.mockito.kotlin.*
+import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import java.time.LocalDate
 import java.time.LocalDateTime
 

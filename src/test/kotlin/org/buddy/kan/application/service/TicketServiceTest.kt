@@ -5,19 +5,27 @@ import org.buddy.kan.application.port.`in`.ticket.UpdateTicketUseCase
 import org.buddy.kan.application.port.out.BoardRepository
 import org.buddy.kan.application.port.out.ColumnRepository
 import org.buddy.kan.application.port.out.CommentRepository
+import org.buddy.kan.application.port.out.HistoryRecorder
 import org.buddy.kan.application.port.out.TicketRepository
 import org.buddy.kan.application.port.out.Transactor
 import org.buddy.kan.domain.board.Board
 import org.buddy.kan.domain.board.BoardException
 import org.buddy.kan.domain.column.Column
 import org.buddy.kan.domain.common.Page
+import org.buddy.kan.domain.history.ActionType
 import org.buddy.kan.domain.ticket.Priority
 import org.buddy.kan.domain.ticket.Ticket
 import org.buddy.kan.domain.ticket.TicketException
 import org.buddy.kan.domain.ticket.TicketFilter
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import org.mockito.kotlin.*
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import java.time.LocalDateTime
 
 class TicketServiceTest {
@@ -29,7 +37,8 @@ class TicketServiceTest {
         mock {
             on { withTransaction(any<() -> Any>()) } doAnswer { it.getArgument<() -> Any>(0).invoke() }
         }
-    private val service = TicketService(boardRepo, ticketRepo, columnRepo, commentRepo, transactor)
+    private val historyRecorder: HistoryRecorder = mock()
+    private val service = TicketService(boardRepo, ticketRepo, columnRepo, commentRepo, transactor, historyRecorder)
 
     private fun board(id: Long = 1L) =
         Board(
@@ -92,6 +101,7 @@ class TicketServiceTest {
         val result = service.createTicket(command)
 
         verify(ticketRepo).save(any())
+        verify(historyRecorder).record(eq(100L), eq(ActionType.CREATED), any(), eq("user1"))
         assert(result.id == 100L)
     }
 
@@ -107,6 +117,7 @@ class TicketServiceTest {
 
         assertThrows<BoardException.NotFound> { service.createTicket(command) }
         verify(ticketRepo, never()).save(any())
+        verify(historyRecorder, never()).record(any(), any(), any(), any())
     }
 
     @Test
@@ -124,6 +135,7 @@ class TicketServiceTest {
         whenever(ticketRepo.findById(1L)).thenReturn(ticket(1L))
 
         assertThrows<TicketException.SelfParentReference> { service.createTicket(command) }
+        verify(historyRecorder, never()).record(any(), any(), any(), any())
     }
 
     @Test
@@ -141,6 +153,7 @@ class TicketServiceTest {
         whenever(ticketRepo.findById(50L)).thenReturn(ticket(50L, parentId = 10L))
 
         assertThrows<TicketException.ParentDepthExceeded> { service.createTicket(command) }
+        verify(historyRecorder, never()).record(any(), any(), any(), any())
     }
 
     // ---- getTicket ----
@@ -194,6 +207,7 @@ class TicketServiceTest {
 
         assert(result.title == "Updated")
         verify(ticketRepo).update(any())
+        verify(historyRecorder).record(eq(100L), eq(ActionType.UPDATED), any(), eq("user1"))
     }
 
     @Test
@@ -203,6 +217,7 @@ class TicketServiceTest {
         assertThrows<TicketException.NotFound> {
             service.updateTicket(999L, UpdateTicketUseCase.UpdateTicketCommand(updatedBy = "user1"))
         }
+        verify(historyRecorder, never()).record(any(), any(), any(), any())
     }
 
     // ---- deleteTicket ----
@@ -215,6 +230,7 @@ class TicketServiceTest {
 
         verify(ticketRepo).softDelete(100L)
         verify(ticketRepo, never()).hardDelete(any())
+        verify(historyRecorder).record(eq(100L), eq(ActionType.SOFT_DELETED), any(), eq("user1"))
     }
 
     @Test
@@ -224,6 +240,7 @@ class TicketServiceTest {
         assertThrows<TicketException.AlreadyDeleted> {
             service.deleteTicket(100L, hard = false, deletedBy = "user1")
         }
+        verify(historyRecorder, never()).record(any(), any(), any(), any())
     }
 
     @Test
@@ -234,6 +251,7 @@ class TicketServiceTest {
 
         verify(ticketRepo).hardDelete(100L)
         verify(ticketRepo, never()).softDelete(any())
+        verify(historyRecorder).record(eq(100L), eq(ActionType.HARD_DELETED), any(), eq("user1"))
     }
 
     // ---- moveTicket ----
@@ -249,6 +267,7 @@ class TicketServiceTest {
         val result = service.moveTicket(100L, 20L, "user1")
 
         verify(ticketRepo).move(100L, 20L)
+        verify(historyRecorder).record(eq(100L), eq(ActionType.COLUMN_CHANGED), any(), eq("user1"))
         assert(result.columnId == 20L)
     }
 
@@ -262,6 +281,7 @@ class TicketServiceTest {
         assertThrows<TicketException.CrossBoardMove> {
             service.moveTicket(100L, 20L, "user1")
         }
+        verify(historyRecorder, never()).record(any(), any(), any(), any())
     }
 
     // ---- archiveTicket ----
@@ -277,6 +297,7 @@ class TicketServiceTest {
         val result = service.archiveTicket(100L, "user1")
 
         verify(ticketRepo).move(100L, 40L)
+        verify(historyRecorder).record(eq(100L), eq(ActionType.AUTO_ARCHIVED), any(), eq("user1"))
         assert(result.columnId == 40L)
     }
 
@@ -293,6 +314,7 @@ class TicketServiceTest {
         val result = service.restoreTicket(100L, "user1")
 
         verify(ticketRepo).restore(100L, 10L)
+        verify(historyRecorder).record(eq(100L), eq(ActionType.RESTORED), any(), eq("user1"))
         assert(!result.isDeleted)
     }
 
@@ -303,5 +325,6 @@ class TicketServiceTest {
         assertThrows<TicketException.NotDeleted> {
             service.restoreTicket(100L, "user1")
         }
+        verify(historyRecorder, never()).record(any(), any(), any(), any())
     }
 }

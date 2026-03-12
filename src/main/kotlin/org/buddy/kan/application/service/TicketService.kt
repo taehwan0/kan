@@ -10,11 +10,13 @@ import org.buddy.kan.application.port.`in`.ticket.UpdateTicketUseCase
 import org.buddy.kan.application.port.out.BoardRepository
 import org.buddy.kan.application.port.out.ColumnRepository
 import org.buddy.kan.application.port.out.CommentRepository
+import org.buddy.kan.application.port.out.HistoryRecorder
 import org.buddy.kan.application.port.out.TicketRepository
 import org.buddy.kan.application.port.out.Transactor
 import org.buddy.kan.domain.board.BoardException
 import org.buddy.kan.domain.column.ColumnException
 import org.buddy.kan.domain.common.Page
+import org.buddy.kan.domain.history.ActionType
 import org.buddy.kan.domain.ticket.Ticket
 import org.buddy.kan.domain.ticket.TicketException
 import org.buddy.kan.domain.ticket.TicketFilter
@@ -27,6 +29,7 @@ class TicketService(
     private val columnRepo: ColumnRepository,
     private val commentRepo: CommentRepository,
     private val transactor: Transactor,
+    private val historyRecorder: HistoryRecorder,
 ) : CreateTicketUseCase,
     GetTicketUseCase,
     UpdateTicketUseCase,
@@ -50,19 +53,27 @@ class TicketService(
                 throw TicketException.ParentDepthExceeded()
             }
         }
-        return ticketRepo.save(
-            Ticket(
-                boardId = command.boardId,
-                columnId = todoColumn.id,
-                milestoneId = command.milestoneId,
-                parentId = command.parentId,
-                title = command.title,
-                body = command.body,
-                priority = command.priority,
-                dueDate = command.dueDate,
-                createdBy = command.createdBy,
-            ),
+        val saved =
+            ticketRepo.save(
+                Ticket(
+                    boardId = command.boardId,
+                    columnId = todoColumn.id,
+                    milestoneId = command.milestoneId,
+                    parentId = command.parentId,
+                    title = command.title,
+                    body = command.body,
+                    priority = command.priority,
+                    dueDate = command.dueDate,
+                    createdBy = command.createdBy,
+                ),
+            )
+        historyRecorder.record(
+            ticketId = saved.id,
+            action = ActionType.CREATED,
+            snapshot = saved.toSnapshot(),
+            triggeredBy = command.createdBy,
         )
+        return saved
     }
 
     override fun getTicket(
@@ -113,7 +124,14 @@ class TicketService(
                 parentId = command.parentId ?: ticket.parentId,
                 dueDate = command.dueDate ?: ticket.dueDate,
             )
-        return ticketRepo.update(updated)
+        val saved = ticketRepo.update(updated)
+        historyRecorder.record(
+            ticketId = saved.id,
+            action = ActionType.UPDATED,
+            snapshot = saved.toSnapshot(),
+            triggeredBy = command.updatedBy,
+        )
+        return saved
     }
 
     override fun deleteTicket(
@@ -125,7 +143,19 @@ class TicketService(
         if (!hard) {
             if (ticket.isDeleted) throw TicketException.AlreadyDeleted(id)
             ticketRepo.softDelete(id)
+            historyRecorder.record(
+                ticketId = id,
+                action = ActionType.SOFT_DELETED,
+                snapshot = ticket.toSnapshot(),
+                triggeredBy = deletedBy,
+            )
         } else {
+            historyRecorder.record(
+                ticketId = id,
+                action = ActionType.HARD_DELETED,
+                snapshot = ticket.toSnapshot(),
+                triggeredBy = deletedBy,
+            )
             ticketRepo.hardDelete(id)
         }
     }
@@ -139,7 +169,14 @@ class TicketService(
         val column = columnRepo.findById(columnId) ?: throw ColumnException.NotFound(columnId)
         if (column.boardId != ticket.boardId) throw TicketException.CrossBoardMove()
         ticketRepo.move(id, columnId)
-        return ticketRepo.findById(id)!!
+        val moved = ticketRepo.findById(id)!!
+        historyRecorder.record(
+            ticketId = id,
+            action = ActionType.COLUMN_CHANGED,
+            snapshot = mapOf("fromColumnId" to ticket.columnId, "toColumnId" to columnId),
+            triggeredBy = movedBy,
+        )
+        return moved
     }
 
     override fun archiveTicket(
@@ -151,7 +188,14 @@ class TicketService(
             columnRepo.findSystemColumnByBoardIdAndName(ticket.boardId, "ARCHIVED")
                 ?: throw RuntimeException("ARCHIVED column not found for board ${ticket.boardId}")
         ticketRepo.move(id, archivedColumn.id)
-        return ticketRepo.findById(id)!!
+        val archived = ticketRepo.findById(id)!!
+        historyRecorder.record(
+            ticketId = id,
+            action = ActionType.AUTO_ARCHIVED,
+            snapshot = mapOf("fromColumnId" to ticket.columnId, "toColumnId" to archivedColumn.id),
+            triggeredBy = archivedBy,
+        )
+        return archived
     }
 
     override fun restoreTicket(
@@ -164,6 +208,28 @@ class TicketService(
             columnRepo.findSystemColumnByBoardIdAndName(ticket.boardId, "TODO")
                 ?: throw RuntimeException("TODO column not found for board ${ticket.boardId}")
         ticketRepo.restore(id, todoColumn.id)
-        return ticketRepo.findById(id)!!
+        val restored = ticketRepo.findById(id)!!
+        historyRecorder.record(
+            ticketId = id,
+            action = ActionType.RESTORED,
+            snapshot = restored.toSnapshot(),
+            triggeredBy = restoredBy,
+        )
+        return restored
     }
 }
+
+private fun Ticket.toSnapshot(): Map<String, Any?> =
+    mapOf(
+        "id" to id,
+        "boardId" to boardId,
+        "columnId" to columnId,
+        "milestoneId" to milestoneId,
+        "parentId" to parentId,
+        "title" to title,
+        "body" to body,
+        "priority" to priority.name,
+        "dueDate" to dueDate?.toString(),
+        "isDeleted" to isDeleted,
+        "createdBy" to createdBy,
+    )
