@@ -1,8 +1,12 @@
 package org.buddy.kan.adapter.`in`.web.dto
 
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
 import java.time.LocalDate
 
 data class CreateTicketRequest(
+    @field:NotBlank(message = "title은 필수입니다")
+    @field:Size(max = 255)
     val title: String,
     val body: String = "",
     val priority: String = "MEDIUM",
@@ -12,6 +16,7 @@ data class CreateTicketRequest(
 )
 
 data class UpdateTicketRequest(
+    @field:Size(max = 255)
     val title: String? = null,
     val body: String? = null,
     val priority: String? = null,
