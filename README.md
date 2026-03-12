@@ -1,206 +1,273 @@
 # kan
 
-로컬 환경에서 동작하는 칸반 보드 관리 도구입니다. CLI를 통해 보드, 티켓, 마일스톤을 관리하며, AI 에이전트가 도구로 활용하는 것을 주요 목적으로 설계되었습니다.
+로컬 환경에서 동작하는 칸반 보드 관리 REST API 서버입니다. HTTP API를 통해 보드, 티켓, 마일스톤을 관리하며, AI 에이전트가 도구로 활용하는 것을 주요 목적으로 설계되었습니다.
 
-- **오프라인 우선:** 모든 데이터는 로컬 SQLite에 저장됩니다.
-- **AI 에이전트 친화적:** JSON 기본 출력, 명확한 종료 코드, 구조화된 에러 응답
-- **단일 바이너리:** 의존성 없이 단일 실행 파일로 동작합니다.
+- **오프라인 우선:** 모든 데이터는 로컬 MySQL(Docker)에 저장됩니다.
+- **AI 에이전트 친화적:** JSON 기본 출력, 명확한 HTTP 상태 코드, 구조화된 에러 응답
+- **Port & Adapter 아키텍처:** 도메인과 애플리케이션 코어가 프레임워크에 독립적
 
 전체 기술 명세는 [SPEC.md](./SPEC.md)를 참고하세요.
 
 ---
 
-## 설치
+## 기술 스택
 
-### 소스에서 빌드
-
-```bash
-git clone https://github.com/yourname/kan.git
-cd kan
-make build
-# bin/kan 에 바이너리가 생성됩니다
-```
-
-### PATH에 추가
-
-```bash
-cp bin/kan /usr/local/bin/kan
-```
+| 항목 | 기술 |
+|------|------|
+| 언어 | Kotlin |
+| 프레임워크 | Spring Boot 3.x |
+| 데이터베이스 | MySQL 8.0 (Docker) |
+| ORM / Query | JOOQ |
+| 스키마 관리 | Flyway |
+| 테스트 | JUnit 5 + Testcontainers |
+| 아키텍처 | Port & Adapter (Hexagonal) |
 
 ---
 
 ## 빠른 시작
 
+### 1. MySQL 시작 (Docker)
+
 ```bash
-# 보드 생성 후 기본 보드로 설정
-kan board create --name 개발
-kan board use 개발
+docker compose up -d
+```
+
+### 2. 서버 실행
+
+```bash
+./gradlew bootRun
+```
+
+서버가 `http://localhost:8080`에서 실행됩니다.
+Flyway가 자동으로 스키마를 초기화합니다.
+
+---
+
+## API 사용 예시
+
+`X-User-Id` 헤더로 사용자를 식별합니다. 쓰기 작업에서 생성자(`created_by`) 기록에 사용됩니다.
+
+```bash
+# 보드 생성
+curl -X POST http://localhost:8080/api/boards \
+  -H "Content-Type: application/json" \
+  -H "X-User-Id: alice" \
+  -d '{"name": "개발", "description": "개발 작업 보드"}'
 
 # 마일스톤 생성
-kan milestone create --title "v0.1.0" --due-date 2026-04-30
+curl -X POST http://localhost:8080/api/boards/1/milestones \
+  -H "Content-Type: application/json" \
+  -H "X-User-Id: alice" \
+  -d '{"title": "v0.1.0", "dueDate": "2026-04-30"}'
 
 # 티켓 생성
-kan ticket create --title "티켓 API 구현" --priority high --milestone 1
+curl -X POST http://localhost:8080/api/boards/1/tickets \
+  -H "Content-Type: application/json" \
+  -H "X-User-Id: alice" \
+  -d '{"title": "티켓 API 구현", "priority": "HIGH", "milestoneId": 1}'
 
-# 티켓 목록 조회
-kan ticket list
+# 티켓 목록 조회 (인덱스 쿼리, FTS 없음)
+curl http://localhost:8080/api/boards/1/tickets?priority=HIGH
 
 # 티켓을 WIP으로 이동
-kan ticket move 1 --column WIP
+curl -X PATCH http://localhost:8080/api/tickets/1/move \
+  -H "Content-Type: application/json" \
+  -H "X-User-Id: alice" \
+  -d '{"columnId": 2}'
 
-# 검색
-kan search --query "API 구현"
+# 전문 검색 (q 파라미터가 있을 때만 FULLTEXT 실행)
+curl "http://localhost:8080/api/search?q=API+구현&priority=HIGH"
+
+# 작성자별 검색 (FTS 없음, created_by 인덱스 사용)
+curl "http://localhost:8080/api/search?author=alice&priority=HIGH"
 ```
 
 ---
 
-## CLI 명령어
-
-출력 포맷은 `--format` 플래그로 지정합니다: `json`(기본), `table`, `plain`
+## REST API
 
 ### 보드
 
-```bash
-kan board create  --name <이름> [--description <설명>] [--auto-archive-days <일수>]
-kan board list
-kan board show    <보드>
-kan board update  <보드> [--name <이름>] [--description <설명>] [--auto-archive-days <일수>]
-kan board delete  <보드> --force
-kan board use     <보드>          # 기본 보드 설정
+```
+POST   /api/boards                           보드 생성
+GET    /api/boards                           보드 목록
+GET    /api/boards/{boardId}                 보드 조회
+PUT    /api/boards/{boardId}                 보드 수정
+DELETE /api/boards/{boardId}?force=true      보드 삭제
 ```
 
 ### 컬럼
 
-```bash
-kan column list    [--board <보드>]
-kan column create  --name <이름> --position <위치> [--board <보드>]
-kan column show    <컬럼ID>
-kan column delete  <컬럼ID> [--move-to <컬럼ID>]
+```
+GET    /api/boards/{boardId}/columns         컬럼 목록
+POST   /api/boards/{boardId}/columns         커스텀 컬럼 생성
+GET    /api/columns/{columnId}               컬럼 조회
+DELETE /api/columns/{columnId}               커스텀 컬럼 삭제
+       ?moveTo={columnId}                     삭제 시 티켓 이동 대상 (선택)
 ```
 
-> 고정 컬럼(`TODO`, `WIP`, `DONE`, `ARCHIVED`)은 삭제하거나 이름을 변경할 수 없습니다.
+> 시스템 컬럼(`TODO`, `WIP`, `DONE`, `ARCHIVED`)은 삭제하거나 이름을 변경할 수 없습니다.
 
 ### 마일스톤
 
-```bash
-kan milestone create  --title <제목> [--description <내용>] [--due-date <날짜>] [--board <보드>]
-kan milestone list    [--board <보드>]
-kan milestone show    <마일스톤ID>
-kan milestone update  <마일스톤ID> [--title <제목>] [--description <내용>] [--due-date <날짜>]
-kan milestone delete  <마일스톤ID>
+```
+POST   /api/boards/{boardId}/milestones      마일스톤 생성
+GET    /api/boards/{boardId}/milestones      마일스톤 목록
+GET    /api/milestones/{milestoneId}         마일스톤 조회
+PUT    /api/milestones/{milestoneId}         마일스톤 수정
+DELETE /api/milestones/{milestoneId}         마일스톤 삭제
 ```
 
 ### 티켓
 
-```bash
-kan ticket create   --title <제목> [--body <내용>] [--priority low|medium|high]
-                    [--column <컬럼>] [--milestone <마일스톤ID>] [--parent <티켓ID>]
-                    [--label <라벨>]... [--due-date <날짜>] [--board <보드>]
-
-kan ticket list     [--board <보드>] [--column <컬럼>] [--milestone <마일스톤ID>]
-                    [--priority <우선도>] [--label <라벨>]...
-                    [--due-date-before <날짜>] [--due-date-after <날짜>]
-                    [--include-deleted] [--limit <N>] [--offset <N>]
-
-kan ticket show     <티켓ID> [--include-children] [--include-comments]
-kan ticket update   <티켓ID> [--title <제목>] [--body <내용>] [--priority <우선도>]
-                             [--due-date <날짜>] [--milestone <마일스톤ID>] [--parent <티켓ID>]
-kan ticket move     <티켓ID> --column <컬럼>
-kan ticket delete   <티켓ID> [--hard]    # 기본은 소프트 삭제
-kan ticket restore  <티켓ID>
-kan ticket archive  <티켓ID>
 ```
+POST   /api/boards/{boardId}/tickets         티켓 생성
+GET    /api/boards/{boardId}/tickets         티켓 목록 (필터 지원)
+GET    /api/tickets/{ticketId}               티켓 조회
+       ?includeChildren=true
+       ?includeComments=true
+PUT    /api/tickets/{ticketId}               티켓 수정
+PATCH  /api/tickets/{ticketId}/move          컬럼 이동 { "columnId": 2 }
+DELETE /api/tickets/{ticketId}               소프트 삭제
+DELETE /api/tickets/{ticketId}?hard=true     영구 삭제
+POST   /api/tickets/{ticketId}/restore       삭제 복원
+POST   /api/tickets/{ticketId}/archive       아카이브로 이동
+```
+
+**티켓 목록 필터:**
+
+| 파라미터 | 설명 |
+|----------|------|
+| `column` | 컬럼명 또는 ID |
+| `milestone` | 마일스톤명 또는 ID |
+| `priority` | `LOW`, `MEDIUM`, `HIGH` |
+| `label` | 라벨명 (반복 가능, AND) |
+| `parent` | 부모 티켓 ID |
+| `author` | 생성자 (`created_by`) |
+| `dueDateBefore` | 마감일 이전 |
+| `dueDateAfter` | 마감일 이후 |
+| `includeDeleted` | 소프트 삭제 포함 여부 |
+| `limit` / `offset` | 페이지네이션 |
 
 ### 라벨
 
-```bash
-kan label create  --name <이름> [--color <hex>] [--board <보드>]
-kan label list    [--board <보드>]
-kan label update  <라벨ID> [--name <이름>] [--color <hex>]
-kan label delete  <라벨ID>
-kan label attach  --ticket <티켓ID> <라벨ID>
-kan label detach  --ticket <티켓ID> <라벨ID>
+```
+POST   /api/boards/{boardId}/labels          라벨 생성
+GET    /api/boards/{boardId}/labels          라벨 목록
+GET    /api/labels/{labelId}                 라벨 조회
+PUT    /api/labels/{labelId}                 라벨 수정
+DELETE /api/labels/{labelId}                 라벨 삭제
+
+POST   /api/tickets/{ticketId}/labels/{labelId}    라벨 연결
+DELETE /api/tickets/{ticketId}/labels/{labelId}    라벨 해제
 ```
 
 ### 댓글
 
-```bash
-kan comment create  --ticket <티켓ID> --body <내용>
-kan comment list    --ticket <티켓ID>
-kan comment update  <댓글ID> --body <내용>
-kan comment delete  <댓글ID>
+```
+POST   /api/tickets/{ticketId}/comments      댓글 생성
+GET    /api/tickets/{ticketId}/comments      댓글 목록
+GET    /api/comments/{commentId}             댓글 조회
+PUT    /api/comments/{commentId}             댓글 수정
+DELETE /api/comments/{commentId}             댓글 삭제
 ```
 
 ### 히스토리
 
-```bash
-kan history list  --ticket <티켓ID> [--action <액션>] [--limit <N>] [--offset <N>]
-kan history show  <히스토리ID>
+```
+GET    /api/tickets/{ticketId}/history       히스토리 목록
+       ?action={actionType}&limit={n}&offset={n}
+GET    /api/history/{historyId}              히스토리 조회
 ```
 
 ### 검색
 
-```bash
-kan search --query <검색어> [--board <보드>] [--column <컬럼>] [--milestone <마일스톤ID>]
-           [--priority <우선도>] [--label <라벨>]...
-           [--due-date-before <날짜>] [--due-date-after <날짜>]
-           [--limit <N>] [--offset <N>]
+```
+GET    /api/search?q=검색어&board=1&priority=HIGH&author=alice
 ```
 
-FTS5 문법을 지원합니다: `"정확한 구문"`, `단어1 OR 단어2`, `접두*`
-
-### 설정
-
-```bash
-kan config get    <키>
-kan config set    <키> <값>
-kan config list
-kan config reset  <키>
-```
-
-### 초기화
-
-```bash
-kan init [--db <경로>]    # DB 초기화 (첫 실행 시 자동 수행)
-```
+- `q` 파라미터가 **있을 때만** MySQL FULLTEXT 검색 실행
+- 나머지 파라미터는 항상 인덱스 기반 WHERE 조건으로 처리
 
 ---
 
-## 종료 코드
+## HTTP 상태 코드
 
 | 코드 | 의미 |
 |------|------|
-| 0 | 성공 |
-| 1 | 내부 오류 |
-| 2 | 잘못된 인수 |
-| 3 | 리소스 없음 |
-| 4 | 제약 조건 위반 |
+| 200 | 성공 |
+| 201 | 생성 완료 |
+| 400 | 잘못된 요청 (유효성 오류) |
+| 404 | 리소스 없음 |
+| 409 | 중복 충돌 |
+| 422 | 제약 조건 위반 |
+| 500 | 내부 서버 오류 |
 
----
-
-## 설정 파일
-
-`~/.kan/config.json`
+**에러 응답 형식:**
 
 ```json
 {
-  "default_board": "개발",
-  "db_path": "~/.kan/kan.db",
-  "default_format": "json",
-  "auto_archive_on_startup": true
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "ticket with id 42 not found",
+    "details": {
+      "entity": "ticket",
+      "identifier": 42
+    }
+  }
 }
 ```
 
-환경 변수로도 설정 가능합니다: `KAN_DB_PATH`, `KAN_BOARD`, `KAN_FORMAT`
+---
+
+## 사용자 식별 (X-User-Id)
+
+모든 쓰기 요청에 `X-User-Id` 헤더를 포함하면, 생성된 엔티티에 `created_by` 필드로 기록됩니다.
+헤더가 없을 경우 `"anonymous"`로 처리됩니다.
+
+쓰기 작업(POST, PUT, PATCH, DELETE)은 자동으로 감사 로그(Audit Log)에 기록됩니다:
+
+```
+[AUDIT] userId=alice method=POST path=/api/boards/1/tickets status=201 duration=45ms
+```
 
 ---
 
-## 개발 참여
-
-브랜치 전략, 커밋 규칙, TDD 가이드는 [AGENT.md](./AGENT.md)를 참고하세요.
+## 설정
 
 ```bash
-make test    # 전체 테스트 실행
-make lint    # 린트 검사
-make build   # 바이너리 빌드
+# 환경 변수로 설정 가능
+KAN_DB_URL=jdbc:mysql://localhost:3306/kan
+KAN_DB_USER=kan
+KAN_DB_PASSWORD=kan
+KAN_AUTO_ARCHIVE=true
+SERVER_PORT=8080
 ```
+
+기본 설정 파일: `src/main/resources/application.yml`
+
+---
+
+## 개발
+
+```bash
+# MySQL 시작
+docker compose up -d
+
+# 전체 테스트 (Testcontainers 사용)
+./gradlew test
+
+# 단위 테스트만
+./gradlew test -PtestType=unit
+
+# 통합 테스트만
+./gradlew test -PtestType=integration
+
+# 빌드
+./gradlew build
+
+# 코드 품질 검사
+./gradlew ktlintCheck detekt
+```
+
+브랜치 전략, 커밋 규칙, TDD 가이드는 [AGENT.md](./AGENT.md)를 참고하세요.

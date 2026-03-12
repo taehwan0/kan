@@ -16,16 +16,23 @@ class ColumnService(
     private val boardRepo: BoardRepository,
     private val columnRepo: ColumnRepository,
     private val transactor: Transactor,
-) : CreateColumnUseCase, GetColumnUseCase, DeleteColumnUseCase {
-
-    override fun createColumn(boardId: Long, name: String, position: Int): Column {
-        return transactor.withTransaction {
+) : CreateColumnUseCase,
+    GetColumnUseCase,
+    DeleteColumnUseCase {
+    override fun createColumn(
+        boardId: Long,
+        name: String,
+        position: Int,
+    ): Column =
+        transactor.withTransaction {
             boardRepo.findById(boardId) ?: throw BoardException.NotFound(boardId)
 
-            val wipColumn = columnRepo.findSystemColumnByBoardIdAndName(boardId, "WIP")
-                ?: throw ColumnException.InvalidPosition(position)
-            val doneColumn = columnRepo.findSystemColumnByBoardIdAndName(boardId, "DONE")
-                ?: throw ColumnException.InvalidPosition(position)
+            val wipColumn =
+                columnRepo.findSystemColumnByBoardIdAndName(boardId, "WIP")
+                    ?: throw ColumnException.InvalidPosition(position)
+            val doneColumn =
+                columnRepo.findSystemColumnByBoardIdAndName(boardId, "DONE")
+                    ?: throw ColumnException.InvalidPosition(position)
 
             if (position <= wipColumn.position || position >= doneColumn.position) {
                 throw ColumnException.InvalidPosition(position)
@@ -42,20 +49,18 @@ class ColumnService(
                     name = name,
                     position = position,
                     isSystem = false,
-                )
+                ),
             )
         }
-    }
 
-    override fun getColumn(id: Long): Column {
-        return columnRepo.findById(id) ?: throw ColumnException.NotFound(id)
-    }
+    override fun getColumn(id: Long): Column = columnRepo.findById(id) ?: throw ColumnException.NotFound(id)
 
-    override fun listColumns(boardId: Long): List<Column> {
-        return columnRepo.findByBoardId(boardId)
-    }
+    override fun listColumns(boardId: Long): List<Column> = columnRepo.findByBoardId(boardId)
 
-    override fun deleteColumn(id: Long, moveToColumnId: Long?) {
+    override fun deleteColumn(
+        id: Long,
+        moveToColumnId: Long?,
+    ) {
         transactor.withTransaction {
             val column = columnRepo.findById(id) ?: throw ColumnException.NotFound(id)
             if (column.isSystem) {

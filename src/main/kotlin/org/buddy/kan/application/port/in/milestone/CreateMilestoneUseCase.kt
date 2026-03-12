@@ -18,11 +18,19 @@ interface CreateMilestoneUseCase {
 
 interface GetMilestoneUseCase {
     fun getMilestone(id: Long): Milestone
-    fun listMilestones(boardId: Long, limit: Int, offset: Int): Page<Milestone>
+
+    fun listMilestones(
+        boardId: Long,
+        limit: Int,
+        offset: Int,
+    ): Page<Milestone>
 }
 
 interface UpdateMilestoneUseCase {
-    fun updateMilestone(id: Long, command: UpdateMilestoneCommand): Milestone
+    fun updateMilestone(
+        id: Long,
+        command: UpdateMilestoneCommand,
+    ): Milestone
 
     data class UpdateMilestoneCommand(
         val title: String? = null,

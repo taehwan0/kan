@@ -13,23 +13,28 @@ import org.mockito.kotlin.*
 import java.time.LocalDateTime
 
 class ColumnServiceTest {
-
     private val boardRepo: BoardRepository = mock()
     private val columnRepo: ColumnRepository = mock()
-    private val transactor: Transactor = mock {
-        on { withTransaction(any<() -> Any>()) } doAnswer { it.getArgument<() -> Any>(0).invoke() }
-    }
+    private val transactor: Transactor =
+        mock {
+            on { withTransaction(any<() -> Any>()) } doAnswer { it.getArgument<() -> Any>(0).invoke() }
+        }
     private val service = ColumnService(boardRepo, columnRepo, transactor)
 
-    private fun board(id: Long = 1L) = Board(
-        id = id,
-        name = "Board $id",
-        createdBy = "user1",
-        createdAt = LocalDateTime.now(),
-        updatedAt = LocalDateTime.now(),
-    )
+    private fun board(id: Long = 1L) =
+        Board(
+            id = id,
+            name = "Board $id",
+            createdBy = "user1",
+            createdAt = LocalDateTime.now(),
+            updatedAt = LocalDateTime.now(),
+        )
 
-    private fun systemColumn(boardId: Long, name: String, position: Int) = Column(
+    private fun systemColumn(
+        boardId: Long,
+        name: String,
+        position: Int,
+    ) = Column(
         id = position.toLong(),
         boardId = boardId,
         name = name,
@@ -37,7 +42,12 @@ class ColumnServiceTest {
         isSystem = true,
     )
 
-    private fun customColumn(id: Long = 10L, boardId: Long = 1L, name: String = "Custom", position: Int = 2) = Column(
+    private fun customColumn(
+        id: Long = 10L,
+        boardId: Long = 1L,
+        name: String = "Custom",
+        position: Int = 2,
+    ) = Column(
         id = id,
         boardId = boardId,
         name = name,

@@ -16,11 +16,19 @@ interface CreateLabelUseCase {
 
 interface GetLabelUseCase {
     fun getLabel(id: Long): Label
-    fun listLabels(boardId: Long, limit: Int, offset: Int): Page<Label>
+
+    fun listLabels(
+        boardId: Long,
+        limit: Int,
+        offset: Int,
+    ): Page<Label>
 }
 
 interface UpdateLabelUseCase {
-    fun updateLabel(id: Long, command: UpdateLabelCommand): Label
+    fun updateLabel(
+        id: Long,
+        command: UpdateLabelCommand,
+    ): Label
 
     data class UpdateLabelCommand(
         val name: String? = null,
@@ -33,6 +41,15 @@ interface DeleteLabelUseCase {
 }
 
 interface AttachLabelUseCase {
-    fun attachLabel(ticketId: Long, labelId: Long, attachedBy: String)
-    fun detachLabel(ticketId: Long, labelId: Long, detachedBy: String)
+    fun attachLabel(
+        ticketId: Long,
+        labelId: Long,
+        attachedBy: String,
+    )
+
+    fun detachLabel(
+        ticketId: Long,
+        labelId: Long,
+        detachedBy: String,
+    )
 }

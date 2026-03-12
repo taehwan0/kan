@@ -17,8 +17,11 @@ import org.springframework.stereotype.Service
 class LabelService(
     private val boardRepo: BoardRepository,
     private val labelRepo: LabelRepository,
-) : CreateLabelUseCase, GetLabelUseCase, UpdateLabelUseCase, DeleteLabelUseCase, AttachLabelUseCase {
-
+) : CreateLabelUseCase,
+    GetLabelUseCase,
+    UpdateLabelUseCase,
+    DeleteLabelUseCase,
+    AttachLabelUseCase {
     override fun createLabel(command: CreateLabelUseCase.CreateLabelCommand): Label {
         boardRepo.findById(command.boardId) ?: throw BoardException.NotFound(command.boardId)
         if (labelRepo.findByBoardIdAndName(command.boardId, command.name) != null) {
@@ -30,29 +33,33 @@ class LabelService(
                 name = command.name,
                 color = command.color,
                 createdBy = command.createdBy,
-            )
+            ),
         )
     }
 
-    override fun getLabel(id: Long): Label {
-        return labelRepo.findById(id) ?: throw LabelException.NotFound(id)
-    }
+    override fun getLabel(id: Long): Label = labelRepo.findById(id) ?: throw LabelException.NotFound(id)
 
-    override fun listLabels(boardId: Long, limit: Int, offset: Int): Page<Label> {
-        return labelRepo.findByBoardId(boardId, limit, offset)
-    }
+    override fun listLabels(
+        boardId: Long,
+        limit: Int,
+        offset: Int,
+    ): Page<Label> = labelRepo.findByBoardId(boardId, limit, offset)
 
-    override fun updateLabel(id: Long, command: UpdateLabelUseCase.UpdateLabelCommand): Label {
+    override fun updateLabel(
+        id: Long,
+        command: UpdateLabelUseCase.UpdateLabelCommand,
+    ): Label {
         val existing = labelRepo.findById(id) ?: throw LabelException.NotFound(id)
         if (command.name != null && command.name != existing.name) {
             if (labelRepo.findByBoardIdAndName(existing.boardId, command.name) != null) {
                 throw LabelException.DuplicateName(existing.boardId, command.name)
             }
         }
-        val updated = existing.copy(
-            name = command.name ?: existing.name,
-            color = command.color ?: existing.color,
-        )
+        val updated =
+            existing.copy(
+                name = command.name ?: existing.name,
+                color = command.color ?: existing.color,
+            )
         return labelRepo.update(updated)
     }
 
@@ -61,7 +68,11 @@ class LabelService(
         labelRepo.delete(id)
     }
 
-    override fun attachLabel(ticketId: Long, labelId: Long, attachedBy: String) {
+    override fun attachLabel(
+        ticketId: Long,
+        labelId: Long,
+        attachedBy: String,
+    ) {
         labelRepo.findById(labelId) ?: throw LabelException.NotFound(labelId)
         if (labelRepo.isAttached(ticketId, labelId)) {
             throw LabelException.AlreadyAttached(ticketId, labelId)
@@ -69,7 +80,11 @@ class LabelService(
         labelRepo.attachToTicket(ticketId, labelId)
     }
 
-    override fun detachLabel(ticketId: Long, labelId: Long, detachedBy: String) {
+    override fun detachLabel(
+        ticketId: Long,
+        labelId: Long,
+        detachedBy: String,
+    ) {
         labelRepo.findById(labelId) ?: throw LabelException.NotFound(labelId)
         if (!labelRepo.isAttached(ticketId, labelId)) {
             throw LabelException.NotAttached(ticketId, labelId)

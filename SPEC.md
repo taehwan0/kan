@@ -1,6 +1,6 @@
 # kan — Local Kanban Board Service Specification
 
-**Version:** 0.1.0-draft
+**Version:** 0.2.0-draft
 **Status:** Draft
 **Last Updated:** 2026-03-12
 
@@ -13,49 +13,56 @@
 3. [Goals and Non-Goals](#3-goals-and-non-goals)
 4. [Architecture](#4-architecture)
 5. [Domain Model](#5-domain-model)
-6. [Data Model (SQLite DDL)](#6-data-model-sqlite-ddl)
+6. [Data Model (MySQL DDL)](#6-data-model-mysql-ddl)
 7. [Column System](#7-column-system)
 8. [History and Snapshots](#8-history-and-snapshots)
-9. [CLI Specification](#9-cli-specification)
+9. [REST API Specification](#9-rest-api-specification)
 10. [Search and Filtering](#10-search-and-filtering)
-11. [Configuration](#11-configuration)
-12. [Migration Strategy](#12-migration-strategy)
-13. [Error Handling](#13-error-handling)
-14. [Extension Points](#14-extension-points)
-15. [Implementation Checklist](#15-implementation-checklist)
+11. [User Identity and Audit](#11-user-identity-and-audit)
+12. [Configuration](#12-configuration)
+13. [Migration Strategy](#13-migration-strategy)
+14. [Error Handling](#14-error-handling)
+15. [Extension Points](#15-extension-points)
+16. [Implementation Checklist](#16-implementation-checklist)
 
 ---
 
 ## 1. Overview
 
-`kan` is a local-first kanban board management system built in Go. It exposes a
-core library consumed by a CLI (the primary interface, designed for both human and
-AI agent usage) and, in a future phase, a desktop GUI (a read-heavy view layer).
+`kan` is a local-first kanban board management system exposed as a **REST API server**
+built with **Spring Boot + Kotlin**. It is designed for both human and AI agent usage
+via HTTP. A future client interface (CLI, desktop GUI, web) may be built on top of
+this server layer.
 
 The system manages multiple boards, each with fixed system columns and optional
 custom columns, milestones, hierarchical tickets, labels, comments, and full state
-history. All data is stored in a local SQLite database with full-text search via
-FTS5.
+history. All data is stored in a **MySQL** database with full-text search via
+`FULLTEXT INDEX`.
 
-**Design Decision:** Single-binary, single-user, no authentication. This eliminates
-an entire class of complexity (sessions, RBAC, token management) and optimizes for
-the primary use case: a developer or AI coding agent managing personal task boards
-locally.
+**Design Decision:** Port & Adapter (Hexagonal) architecture. The domain and
+application core are framework-agnostic. JOOQ is the default persistence adapter
+but is fully replaceable without touching the application or domain layers.
+
+**Design Decision:** Single-user (per request), no authentication. User identity is
+conveyed via `X-User-Id` header. Authentication middleware can be introduced later
+without changing application logic, since user identity is already separated from
+the authentication mechanism.
 
 ---
 
 ## 2. Problem Statement
 
 Existing kanban tools are either cloud-dependent (Trello, Linear), over-engineered
-for single-user local workflows (Jira), or lack structured CLI interfaces suitable
+for single-user local workflows (Jira), or lack structured API interfaces suitable
 for programmatic access by AI coding agents.
 
 A developer or AI agent needs:
 
-- Fast, offline-capable task management with zero setup friction.
-- A structured CLI that outputs machine-readable JSON by default.
+- Fast, offline-capable task management exposed as a local HTTP API.
+- A structured REST API that outputs machine-readable JSON by default.
 - Full-text search and rich filtering without network latency.
 - State history for auditability and undo reasoning.
+- User-attributed writes for audit trails.
 
 ---
 
@@ -64,130 +71,179 @@ A developer or AI agent needs:
 ### 3.1 Goals
 
 - **G1:** Provide a complete kanban workflow (boards, columns, tickets, milestones)
-  via a single Go binary.
-- **G2:** CLI as the primary interface with JSON-first output for AI agent
+  via a REST API server.
+- **G2:** REST API as the primary interface with JSON-first output for AI agent
   integration.
-- **G3:** Full-text search over ticket titles and bodies using SQLite FTS5.
+- **G3:** Full-text search over ticket titles and bodies using MySQL FULLTEXT INDEX,
+  activated only when a query string (`q`) is provided.
 - **G4:** State history via snapshots on every state change.
-- **G5:** Database abstraction via the Repository pattern to enable future MySQL
-  migration.
+- **G5:** Database abstraction via the Repository pattern (Port & Adapter) to enable
+  future adapter replacement.
 - **G6:** Deterministic column ordering with protected system columns and flexible
   custom columns.
+- **G7:** User identity via `X-User-Id` header recorded on all write operations.
+- **G8:** Audit logging for all write operations (POST, PUT, PATCH, DELETE).
 
 ### 3.2 Non-Goals
 
-- **NG1:** Multi-user support or authentication — out of scope.
+- **NG1:** Multi-user authentication — deferred; `X-User-Id` header is the current
+  mechanism.
 - **NG2:** Real-time collaboration or sync — local-only.
-- **NG3:** Desktop GUI implementation — deferred; the core library must support it
-  but this spec does not cover GUI design.
+- **NG3:** Client UI implementation — deferred; the server is the interface.
 - **NG4:** Plugin or webhook system — deferred.
-- **NG5:** Cloud storage or remote database — SQLite is the runtime target; MySQL
-  is a migration target only.
+- **NG5:** SQLite support — MySQL is the only runtime target.
 
 ---
 
 ## 4. Architecture
 
-### 4.1 Layer Diagram
+### 4.1 Port & Adapter (Hexagonal) Diagram
 
 ```
-┌─────────────────────────────────────────────┐
-│              Interfaces                      │
-│   ┌───────────┐       ┌──────────────────┐  │
-│   │    CLI     │       │  Desktop GUI     │  │
-│   │  (primary) │       │  (future, view)  │  │
-│   └─────┬─────┘       └────────┬─────────┘  │
-│         │                      │             │
-├─────────┴──────────────────────┴─────────────┤
-│              Core Library                    │
-│   ┌──────────┐ ┌──────────┐ ┌────────────┐  │
-│   │ Service  │ │ Domain   │ │  Search    │  │
-│   │  Layer   │ │ Models   │ │  Engine    │  │
-│   └────┬─────┘ └──────────┘ └─────┬──────┘  │
-│        │                          │          │
-├────────┴──────────────────────────┴──────────┤
-│            Repository Interface              │
-│   ┌──────────────┐    ┌──────────────────┐   │
-│   │   SQLite     │    │    MySQL         │   │
-│   │   Adapter    │    │    Adapter       │   │
-│   │  (primary)   │    │    (future)      │   │
-│   └──────────────┘    └──────────────────┘   │
-└─────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│                    Driving Adapters (in)                     │
+│   ┌─────────────────────────────────────────────────────┐   │
+│   │         REST Controllers (adapter/in/web/)           │   │
+│   │  BoardController, TicketController, SearchController │   │
+│   └────────────────────────┬────────────────────────────┘   │
+├────────────────────────────┼────────────────────────────────┤
+│                    Application Core                          │
+│   ┌──────────────────────┐ │ ┌──────────────────────────┐   │
+│   │   Driving Ports (in) │ │ │   Driven Ports (out)     │   │
+│   │   Use Case Interfaces│◄┘ │   Repository Interfaces  │   │
+│   └──────────────────────┘   └──────────────┬───────────┘   │
+│   ┌──────────────────────────────────────────┤              │
+│   │           Application Services           │              │
+│   │   BoardService, TicketService, ...       │              │
+│   └──────────────────────────────────────────┘              │
+│   ┌──────────────────┐                                       │
+│   │   Domain Models  │                                       │
+│   │   (pure Kotlin)  │                                       │
+│   └──────────────────┘                                       │
+├─────────────────────────────────────────────────────────────┤
+│                   Driven Adapters (out)                      │
+│   ┌─────────────────────────────────────────────────────┐   │
+│   │       JOOQ Persistence Adapter (adapter/out/)        │   │
+│   │   BoardPersistenceAdapter, TicketPersistenceAdapter  │   │
+│   └──────────────────────────┬──────────────────────────┘   │
+│                              │                               │
+│                         MySQL (Docker)                       │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 ### 4.2 Package Layout
 
 ```
 kan/
-├── cmd/kan/             # CLI entrypoint
-│   └── main.go
-├── internal/
-│   ├── domain/          # Domain models (pure structs, no DB dependency)
-│   │   ├── board.go
-│   │   ├── column.go
-│   │   ├── ticket.go
-│   │   ├── milestone.go
-│   │   ├── label.go
-│   │   ├── comment.go
-│   │   └── history.go
-│   ├── service/         # Business logic layer
-│   │   ├── board.go
-│   │   ├── ticket.go
-│   │   ├── milestone.go
-│   │   ├── label.go
-│   │   ├── comment.go
-│   │   ├── column.go
-│   │   ├── history.go
-│   │   └── search.go
-│   ├── repository/      # Repository interfaces
-│   │   └── interfaces.go
-│   ├── sqlite/          # SQLite adapter
-│   │   ├── db.go
-│   │   ├── board.go
-│   │   ├── ticket.go
-│   │   ├── milestone.go
-│   │   ├── label.go
-│   │   ├── comment.go
-│   │   ├── column.go
-│   │   ├── history.go
-│   │   ├── search.go
-│   │   └── migrations/
-│   │       └── 001_initial.sql
-│   ├── cli/             # CLI command definitions (cobra)
-│   │   ├── root.go
-│   │   ├── board.go
-│   │   ├── ticket.go
-│   │   ├── milestone.go
-│   │   ├── label.go
-│   │   ├── comment.go
-│   │   ├── column.go
-│   │   ├── history.go
-│   │   ├── search.go
-│   │   └── formatter.go # JSON / table / plain output
-│   └── config/          # Configuration management
-│       └── config.go
-├── go.mod
-├── go.sum
-└── SPEC.md
+├── docker-compose.yml
+├── build.gradle.kts
+├── settings.gradle.kts
+└── src/
+    ├── main/
+    │   ├── kotlin/com/github/yourname/kan/
+    │   │   ├── KanApplication.kt
+    │   │   ├── domain/                      # Pure domain (no framework dependency)
+    │   │   │   ├── board/
+    │   │   │   │   ├── Board.kt
+    │   │   │   │   └── BoardException.kt
+    │   │   │   ├── column/
+    │   │   │   │   ├── Column.kt
+    │   │   │   │   └── ColumnException.kt
+    │   │   │   ├── ticket/
+    │   │   │   │   ├── Ticket.kt
+    │   │   │   │   ├── Priority.kt
+    │   │   │   │   ├── TicketFilter.kt
+    │   │   │   │   └── TicketException.kt
+    │   │   │   ├── milestone/
+    │   │   │   ├── label/
+    │   │   │   ├── comment/
+    │   │   │   └── history/
+    │   │   │       ├── HistoryEntry.kt
+    │   │   │       └── ActionType.kt
+    │   │   ├── application/
+    │   │   │   ├── port/
+    │   │   │   │   ├── in/                  # Driving ports (use case interfaces)
+    │   │   │   │   │   ├── board/
+    │   │   │   │   │   │   ├── CreateBoardUseCase.kt
+    │   │   │   │   │   │   ├── GetBoardUseCase.kt
+    │   │   │   │   │   │   ├── UpdateBoardUseCase.kt
+    │   │   │   │   │   │   └── DeleteBoardUseCase.kt
+    │   │   │   │   │   ├── ticket/
+    │   │   │   │   │   └── ... (per domain)
+    │   │   │   │   └── out/                 # Driven ports (repository interfaces)
+    │   │   │   │       ├── BoardRepository.kt
+    │   │   │   │       ├── ColumnRepository.kt
+    │   │   │   │       ├── TicketRepository.kt
+    │   │   │   │       ├── MilestoneRepository.kt
+    │   │   │   │       ├── LabelRepository.kt
+    │   │   │   │       ├── CommentRepository.kt
+    │   │   │   │       ├── HistoryRepository.kt
+    │   │   │   │       └── SearchRepository.kt
+    │   │   │   └── service/                 # Use case implementations
+    │   │   │       ├── BoardService.kt
+    │   │   │       ├── ColumnService.kt
+    │   │   │       ├── TicketService.kt
+    │   │   │       ├── MilestoneService.kt
+    │   │   │       ├── LabelService.kt
+    │   │   │       ├── CommentService.kt
+    │   │   │       ├── HistoryService.kt
+    │   │   │       ├── SearchService.kt
+    │   │   │       └── AutoArchiveService.kt
+    │   │   ├── adapter/
+    │   │   │   ├── in/
+    │   │   │   │   └── web/                 # REST controllers (driving adapter)
+    │   │   │   │       ├── BoardController.kt
+    │   │   │   │       ├── ColumnController.kt
+    │   │   │   │       ├── TicketController.kt
+    │   │   │   │       ├── MilestoneController.kt
+    │   │   │   │       ├── LabelController.kt
+    │   │   │   │       ├── CommentController.kt
+    │   │   │   │       ├── HistoryController.kt
+    │   │   │   │       ├── SearchController.kt
+    │   │   │   │       └── dto/             # Request/Response DTOs
+    │   │   │   └── out/
+    │   │   │       └── persistence/         # JOOQ adapters (driven adapter)
+    │   │   │           ├── BoardPersistenceAdapter.kt
+    │   │   │           ├── ColumnPersistenceAdapter.kt
+    │   │   │           ├── TicketPersistenceAdapter.kt
+    │   │   │           ├── MilestonePersistenceAdapter.kt
+    │   │   │           ├── LabelPersistenceAdapter.kt
+    │   │   │           ├── CommentPersistenceAdapter.kt
+    │   │   │           ├── HistoryPersistenceAdapter.kt
+    │   │   │           └── SearchPersistenceAdapter.kt
+    │   │   └── infrastructure/
+    │   │       ├── config/
+    │   │       │   ├── JooqConfig.kt
+    │   │       │   └── WebConfig.kt
+    │   │       ├── web/
+    │   │       │   ├── UserContextFilter.kt  # X-User-Id extraction
+    │   │       │   ├── AuditLogFilter.kt     # Write operation audit log
+    │   │       │   └── UserContext.kt        # ThreadLocal user identity
+    │   │       └── exception/
+    │   │           └── GlobalExceptionHandler.kt
+    │   └── resources/
+    │       ├── application.yml
+    │       └── db/migration/                # Flyway migrations
+    │           └── V1__initial.sql
+    └── test/
+        └── kotlin/com/github/yourname/kan/
+            ├── application/service/         # Unit tests (mock ports)
+            └── adapter/out/persistence/     # Integration tests (Testcontainers)
 ```
 
-**Design Decision:** The `internal/` package boundary enforces that only `cmd/kan/`
-(and future GUI binaries) import the core library. This makes the public API surface
-explicit through the service layer and prevents accidental coupling.
+**Design Decision:** Multi-module Gradle is kept as an option but not the default.
+Single-module with package-level boundaries is simpler to start with and can be
+split into modules later if needed.
 
 ### 4.3 Dependency Flow
 
 ```
-CLI → Service Layer → Repository Interface ← SQLite Adapter
-                                           ← MySQL Adapter (future)
+REST Controller → Use Case Interface (port/in) ← Application Service
+                                                → Repository Interface (port/out) ← JOOQ Adapter → MySQL
 ```
 
-The service layer depends only on repository interfaces, never on concrete adapters.
-The adapter is injected at startup via constructor injection in `cmd/kan/main.go`.
-
-**Design Decision:** Constructor injection over global singletons. Each service
-receives repository dependencies as constructor parameters. This makes testing
-trivial (pass a mock implementation) and keeps the dependency graph explicit.
+The application service depends only on port interfaces, never on concrete adapters.
+Adapters are injected at startup via Spring's dependency injection.
 
 ---
 
@@ -214,130 +270,115 @@ Ticket 1──* HistoryEntry
 
 | Field | Type | Constraints |
 |-------|------|-------------|
-| id | int64 | PK, auto-increment |
-| name | string | required, globally unique |
-| description | string | optional, default "" |
-| auto_archive_days | int | default 7; 0 = archiving disabled |
-| created_at | timestamp | auto |
-| updated_at | timestamp | auto |
+| id | Long | PK, auto-increment |
+| name | String | required, globally unique |
+| description | String | optional, default "" |
+| autoArchiveDays | Int | default 7; 0 = archiving disabled |
+| createdBy | String | required, from X-User-Id |
+| createdAt | LocalDateTime | auto |
+| updatedAt | LocalDateTime | auto |
 
 #### Column
 
 | Field | Type | Constraints |
 |-------|------|-------------|
-| id | int64 | PK, auto-increment |
-| board_id | int64 | FK → Board |
-| name | string | required, unique per board |
-| position | int | ordering index, managed by service layer |
-| is_system | bool | true for TODO / WIP / DONE / ARCHIVED |
-| created_at | timestamp | auto |
+| id | Long | PK, auto-increment |
+| boardId | Long | FK → Board |
+| name | String | required, unique per board |
+| position | Int | ordering index, managed by service layer |
+| isSystem | Boolean | true for TODO / WIP / DONE / ARCHIVED |
+| createdAt | LocalDateTime | auto |
 
-**Design Decision:** System columns are stored as regular rows with `is_system = true`
-rather than being hardcoded. This allows uniform query patterns for all columns.
-Immutability of system columns is enforced at the service layer, not the database
-layer, to keep schema portability across SQLite and MySQL.
-
-**Design Decision:** `UNIQUE(board_id, position)` is intentionally **omitted** from
-the schema. Reordering columns would temporarily violate a unique position constraint
-during the update sequence. Ordering correctness is instead guaranteed by the service
-layer, which serializes all position mutations within a transaction.
+**Design Decision:** System columns (`isSystem = true`) cannot be renamed, deleted,
+or repositioned. These invariants are enforced at the application service layer and
+return a `CONSTRAINT_ERROR` if violated.
 
 #### Milestone
 
 | Field | Type | Constraints |
 |-------|------|-------------|
-| id | int64 | PK, auto-increment |
-| board_id | int64 | FK → Board |
-| title | string | required |
-| description | string | optional, default "" |
-| due_date | date | optional (ISO 8601) |
-| created_at | timestamp | auto |
-| updated_at | timestamp | auto |
+| id | Long | PK, auto-increment |
+| boardId | Long | FK → Board |
+| title | String | required |
+| description | String | optional, default "" |
+| dueDate | LocalDate | optional |
+| createdBy | String | required, from X-User-Id |
+| createdAt | LocalDateTime | auto |
+| updatedAt | LocalDateTime | auto |
 
 #### Ticket
 
 | Field | Type | Constraints |
 |-------|------|-------------|
-| id | int64 | PK, auto-increment |
-| board_id | int64 | FK → Board |
-| column_id | int64 | FK → Column |
-| milestone_id | int64 | FK → Milestone, nullable |
-| parent_id | int64 | FK → Ticket, nullable |
-| title | string | required |
-| body | string | optional, default "" |
-| priority | enum | LOW / MEDIUM / HIGH, default MEDIUM |
-| due_date | date | optional (ISO 8601) |
-| is_deleted | bool | default false (soft delete flag) |
-| created_at | timestamp | auto |
-| updated_at | timestamp | auto |
-
-**Design Decision:** `priority` is stored as a TEXT column with CHECK constraint
-rather than a lookup table. Three fixed values do not justify a join; CHECK
-constraints make invalid states unrepresentable at the DB level.
-
-**Design Decision:** Two-level parent-child depth is enforced at the service layer
-by verifying that `parent.parent_id IS NULL` before permitting the assignment. A
-database trigger is avoided because this check requires a read-then-write pattern
-already present in the service layer, and triggers would complicate the MySQL
-migration path.
+| id | Long | PK, auto-increment |
+| boardId | Long | FK → Board |
+| columnId | Long | FK → Column |
+| milestoneId | Long | FK → Milestone, nullable |
+| parentId | Long | FK → Ticket, nullable |
+| title | String | required |
+| body | String | optional, default "" |
+| priority | Priority | LOW / MEDIUM / HIGH, default MEDIUM |
+| dueDate | LocalDate | optional |
+| isDeleted | Boolean | default false (soft delete flag) |
+| createdBy | String | required, from X-User-Id |
+| createdAt | LocalDateTime | auto |
+| updatedAt | LocalDateTime | auto |
 
 #### Label
 
 | Field | Type | Constraints |
 |-------|------|-------------|
-| id | int64 | PK, auto-increment |
-| board_id | int64 | FK → Board |
-| name | string | required, unique per board |
-| color | string | hex color, e.g. `#FF5733`, default `#808080` |
-| created_at | timestamp | auto |
-
-**Design Decision:** Labels are scoped per board. Different boards represent
-distinct contexts (personal, work, development), and label vocabularies should not
-bleed across contexts.
+| id | Long | PK, auto-increment |
+| boardId | Long | FK → Board |
+| name | String | required, unique per board |
+| color | String | hex color, e.g. `#FF5733`, default `#808080` |
+| createdBy | String | required, from X-User-Id |
+| createdAt | LocalDateTime | auto |
 
 #### Comment
 
 | Field | Type | Constraints |
 |-------|------|-------------|
-| id | int64 | PK, auto-increment |
-| ticket_id | int64 | FK → Ticket |
-| body | string | required |
-| created_at | timestamp | auto |
-| updated_at | timestamp | auto |
+| id | Long | PK, auto-increment |
+| ticketId | Long | FK → Ticket |
+| body | String | required |
+| createdBy | String | required, from X-User-Id |
+| createdAt | LocalDateTime | auto |
+| updatedAt | LocalDateTime | auto |
 
-Comments are flat (no threading). A single comment level is sufficient for
-single-user workflow annotation.
+Comments are flat (no threading).
 
 #### HistoryEntry
 
 | Field | Type | Constraints |
 |-------|------|-------------|
-| id | int64 | PK, auto-increment |
-| ticket_id | int64 | FK → Ticket |
-| action | string | change type identifier (see Section 8.1) |
-| snapshot | text | full ticket state as JSON |
-| created_at | timestamp | auto |
+| id | Long | PK, auto-increment |
+| ticketId | Long | FK → Ticket |
+| action | String | change type identifier (see Section 8.1) |
+| snapshot | String | full ticket state as JSON |
+| triggeredBy | String | user ID who triggered the change |
+| createdAt | LocalDateTime | auto |
 
 ---
 
-## 6. Data Model (SQLite DDL)
+## 6. Data Model (MySQL DDL)
 
 ```sql
--- Enable WAL mode for better concurrent read performance
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
+-- Flyway migration: V1__initial.sql
 
 ---------------------------------------------------------------------
 -- Boards
 ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS boards (
-    id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    name              TEXT    NOT NULL UNIQUE,
-    description       TEXT    NOT NULL DEFAULT '',
-    auto_archive_days INTEGER NOT NULL DEFAULT 7,
-    created_at        TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    updated_at        TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-);
+    id                 BIGINT       NOT NULL AUTO_INCREMENT,
+    name               VARCHAR(255) NOT NULL UNIQUE,
+    description        TEXT         NOT NULL DEFAULT '',
+    auto_archive_days  INT          NOT NULL DEFAULT 7,
+    created_by         VARCHAR(255) NOT NULL,
+    created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 ---------------------------------------------------------------------
 -- Columns
@@ -345,158 +386,141 @@ CREATE TABLE IF NOT EXISTS boards (
 --       Position ordering is managed exclusively by the service layer.
 ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS columns (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    board_id   INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-    name       TEXT    NOT NULL,
-    position   INTEGER NOT NULL,
-    is_system  INTEGER NOT NULL DEFAULT 0,  -- 0 = custom, 1 = system
-    created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    UNIQUE(board_id, name)
-);
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    board_id   BIGINT       NOT NULL,
+    name       VARCHAR(255) NOT NULL,
+    position   INT          NOT NULL,
+    is_system  TINYINT(1)   NOT NULL DEFAULT 0,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_columns_board_name (board_id, name),
+    CONSTRAINT fk_columns_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE INDEX IF NOT EXISTS idx_columns_board_position ON columns(board_id, position);
+CREATE INDEX idx_columns_board_position ON columns(board_id, position);
 
 ---------------------------------------------------------------------
 -- Milestones
 ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS milestones (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    board_id    INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-    title       TEXT    NOT NULL,
-    description TEXT    NOT NULL DEFAULT '',
-    due_date    TEXT,   -- ISO 8601 date string, nullable
-    created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    updated_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-);
+    id          BIGINT       NOT NULL AUTO_INCREMENT,
+    board_id    BIGINT       NOT NULL,
+    title       VARCHAR(255) NOT NULL,
+    description TEXT         NOT NULL DEFAULT '',
+    due_date    DATE,
+    created_by  VARCHAR(255) NOT NULL,
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_milestones_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE INDEX IF NOT EXISTS idx_milestones_board_id ON milestones(board_id);
+CREATE INDEX idx_milestones_board_id ON milestones(board_id);
 
 ---------------------------------------------------------------------
 -- Tickets
 ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS tickets (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    board_id     INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-    column_id    INTEGER NOT NULL REFERENCES columns(id),
-    milestone_id INTEGER          REFERENCES milestones(id) ON DELETE SET NULL,
-    parent_id    INTEGER          REFERENCES tickets(id)    ON DELETE SET NULL,
-    title        TEXT    NOT NULL,
-    body         TEXT    NOT NULL DEFAULT '',
-    priority     TEXT    NOT NULL DEFAULT 'MEDIUM'
-                         CHECK (priority IN ('LOW', 'MEDIUM', 'HIGH')),
-    due_date     TEXT,   -- ISO 8601 date string, nullable
-    is_deleted   INTEGER NOT NULL DEFAULT 0,
-    created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    updated_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-);
+    id           BIGINT       NOT NULL AUTO_INCREMENT,
+    board_id     BIGINT       NOT NULL,
+    column_id    BIGINT       NOT NULL,
+    milestone_id BIGINT,
+    parent_id    BIGINT,
+    title        VARCHAR(255) NOT NULL,
+    body         TEXT         NOT NULL DEFAULT '',
+    priority     VARCHAR(10)  NOT NULL DEFAULT 'MEDIUM'
+                              CHECK (priority IN ('LOW', 'MEDIUM', 'HIGH')),
+    due_date     DATE,
+    is_deleted   TINYINT(1)   NOT NULL DEFAULT 0,
+    created_by   VARCHAR(255) NOT NULL,
+    created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_tickets_board     FOREIGN KEY (board_id)     REFERENCES boards(id)     ON DELETE CASCADE,
+    CONSTRAINT fk_tickets_column    FOREIGN KEY (column_id)    REFERENCES columns(id),
+    CONSTRAINT fk_tickets_milestone FOREIGN KEY (milestone_id) REFERENCES milestones(id) ON DELETE SET NULL,
+    CONSTRAINT fk_tickets_parent    FOREIGN KEY (parent_id)    REFERENCES tickets(id)    ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE INDEX IF NOT EXISTS idx_tickets_board_id     ON tickets(board_id);
-CREATE INDEX IF NOT EXISTS idx_tickets_column_id    ON tickets(column_id);
-CREATE INDEX IF NOT EXISTS idx_tickets_milestone_id ON tickets(milestone_id);
-CREATE INDEX IF NOT EXISTS idx_tickets_parent_id    ON tickets(parent_id);
-CREATE INDEX IF NOT EXISTS idx_tickets_priority     ON tickets(priority);
-CREATE INDEX IF NOT EXISTS idx_tickets_due_date     ON tickets(due_date);
-CREATE INDEX IF NOT EXISTS idx_tickets_is_deleted   ON tickets(is_deleted);
+CREATE INDEX idx_tickets_board_id     ON tickets(board_id);
+CREATE INDEX idx_tickets_column_id    ON tickets(column_id);
+CREATE INDEX idx_tickets_milestone_id ON tickets(milestone_id);
+CREATE INDEX idx_tickets_parent_id    ON tickets(parent_id);
+CREATE INDEX idx_tickets_priority     ON tickets(priority);
+CREATE INDEX idx_tickets_due_date     ON tickets(due_date);
+CREATE INDEX idx_tickets_is_deleted   ON tickets(is_deleted);
+CREATE INDEX idx_tickets_created_by   ON tickets(created_by);
+
+-- Full-text search index (activated only when `q` query parameter is present)
+ALTER TABLE tickets ADD FULLTEXT INDEX idx_tickets_fts(title, body);
 
 ---------------------------------------------------------------------
 -- Labels
 ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS labels (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    board_id   INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-    name       TEXT    NOT NULL,
-    color      TEXT    NOT NULL DEFAULT '#808080',
-    created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    UNIQUE(board_id, name)
-);
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    board_id   BIGINT       NOT NULL,
+    name       VARCHAR(255) NOT NULL,
+    color      VARCHAR(7)   NOT NULL DEFAULT '#808080',
+    created_by VARCHAR(255) NOT NULL,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_labels_board_name (board_id, name),
+    CONSTRAINT fk_labels_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 ---------------------------------------------------------------------
 -- Ticket-Label Association
 ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS ticket_labels (
-    ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    label_id  INTEGER NOT NULL REFERENCES labels(id)  ON DELETE CASCADE,
-    PRIMARY KEY (ticket_id, label_id)
-);
+    ticket_id BIGINT NOT NULL,
+    label_id  BIGINT NOT NULL,
+    PRIMARY KEY (ticket_id, label_id),
+    CONSTRAINT fk_tl_ticket FOREIGN KEY (ticket_id) REFERENCES tickets(id) ON DELETE CASCADE,
+    CONSTRAINT fk_tl_label  FOREIGN KEY (label_id)  REFERENCES labels(id)  ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 ---------------------------------------------------------------------
 -- Comments
 ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS comments (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    ticket_id  INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    body       TEXT    NOT NULL,
-    created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    updated_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-);
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    ticket_id  BIGINT       NOT NULL,
+    body       TEXT         NOT NULL,
+    created_by VARCHAR(255) NOT NULL,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_comments_ticket FOREIGN KEY (ticket_id) REFERENCES tickets(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE INDEX IF NOT EXISTS idx_comments_ticket_id ON comments(ticket_id);
+CREATE INDEX idx_comments_ticket_id ON comments(ticket_id);
 
 ---------------------------------------------------------------------
 -- History (Snapshots)
 ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS history (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    ticket_id  INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    action     TEXT    NOT NULL,
-    snapshot   TEXT    NOT NULL,  -- JSON blob of full ticket state at change time
-    created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-);
+    id           BIGINT       NOT NULL AUTO_INCREMENT,
+    ticket_id    BIGINT       NOT NULL,
+    action       VARCHAR(50)  NOT NULL,
+    snapshot     JSON         NOT NULL,
+    triggered_by VARCHAR(255) NOT NULL,
+    created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_history_ticket FOREIGN KEY (ticket_id) REFERENCES tickets(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE INDEX IF NOT EXISTS idx_history_ticket_id ON history(ticket_id);
-
----------------------------------------------------------------------
--- Full-Text Search (FTS5 external content table)
----------------------------------------------------------------------
-CREATE VIRTUAL TABLE IF NOT EXISTS tickets_fts USING fts5(
-    title,
-    body,
-    content='tickets',
-    content_rowid='id'
-);
-
--- Keep FTS index synchronized with the tickets table
-CREATE TRIGGER IF NOT EXISTS tickets_fts_ai
-AFTER INSERT ON tickets BEGIN
-    INSERT INTO tickets_fts(rowid, title, body)
-    VALUES (new.id, new.title, new.body);
-END;
-
-CREATE TRIGGER IF NOT EXISTS tickets_fts_ad
-AFTER DELETE ON tickets BEGIN
-    INSERT INTO tickets_fts(tickets_fts, rowid, title, body)
-    VALUES ('delete', old.id, old.title, old.body);
-END;
-
-CREATE TRIGGER IF NOT EXISTS tickets_fts_au
-AFTER UPDATE ON tickets BEGIN
-    INSERT INTO tickets_fts(tickets_fts, rowid, title, body)
-    VALUES ('delete', old.id, old.title, old.body);
-    INSERT INTO tickets_fts(rowid, title, body)
-    VALUES (new.id, new.title, new.body);
-END;
-
----------------------------------------------------------------------
--- Schema Version Tracking
----------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS schema_migrations (
-    version    INTEGER PRIMARY KEY,
-    applied_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-);
+CREATE INDEX idx_history_ticket_id ON history(ticket_id);
 ```
 
-**Design Decision:** Timestamps are stored as ISO 8601 TEXT (`YYYY-MM-DDTHH:MM:SSZ`)
-rather than INTEGER Unix epoch. TEXT timestamps are human-readable in raw SQLite
-queries, remain lexicographically sortable, and require no conversion layer. The
-marginal storage cost is acceptable for a local single-user database.
+**Design Decision:** `DATETIME` is used for timestamps. MySQL's `ON UPDATE CURRENT_TIMESTAMP`
+handles `updated_at` automatically, eliminating application-level timestamp management.
 
-**Design Decision:** `ON DELETE CASCADE` propagates from boards to all child
-entities. Deleting a board removes all its columns, tickets, milestones, labels, and
-history. This matches user intent and avoids orphaned records.
+**Design Decision:** History `snapshot` uses MySQL's native `JSON` type rather than `TEXT`,
+enabling future JSON path queries and schema validation at the DB level.
 
-**Design Decision:** `modernc.org/sqlite` (pure Go, no CGo) is the preferred SQLite
-driver. It eliminates the CGo toolchain dependency, simplifies cross-platform builds,
-and produces a single statically linked binary without external `.so` files.
+**Design Decision:** `ON DELETE CASCADE` propagates from boards to all child entities.
+This matches user intent and avoids orphaned records.
 
 ---
 
@@ -514,15 +538,8 @@ order:
 | (max - 1) | `DONE` | Completed; awaiting auto-archive |
 | (max) | `ARCHIVED` | Archived tickets (manual or auto) |
 
-System columns (`is_system = true`) cannot be renamed, deleted, or repositioned.
-These invariants are enforced at the service layer and return a `CONSTRAINT_ERROR`
-if violated.
-
-**Design Decision:** `TODO` is always at position 0 and `ARCHIVED` is always at the
-highest position. `DONE` is always immediately before `ARCHIVED`. This ordering is
-a semantic guarantee: tickets flow left-to-right through the board, and the
-terminal states are on the right. Custom columns may only occupy positions between
-`WIP` (position 1) and `DONE` (max - 1), exclusive.
+System columns (`isSystem = true`) cannot be renamed, deleted, or repositioned.
+Violation returns `CONSTRAINT_ERROR` (HTTP 422).
 
 ### 7.2 Custom Columns
 
@@ -531,50 +548,42 @@ Custom columns may be inserted at any position strictly between `WIP` and `DONE`
 **Insert algorithm:**
 
 ```
-insert_custom_column(board_id, name, target_position):
-    validate: target_position > position(WIP) AND target_position < position(DONE)
+insertCustomColumn(boardId, name, targetPosition):
+    validate: targetPosition > position(WIP) AND targetPosition < position(DONE)
     within transaction:
-        UPDATE columns
-           SET position = position + 1
-         WHERE board_id = board_id
-           AND position >= target_position
-        INSERT INTO columns(board_id, name, position, is_system)
-             VALUES (board_id, name, target_position, false)
+        UPDATE columns SET position = position + 1
+         WHERE board_id = boardId AND position >= targetPosition
+        INSERT INTO columns(board_id, name, position, is_system) VALUES (boardId, name, targetPosition, false)
 ```
 
 **Delete algorithm:**
 
 ```
-delete_custom_column(column_id):
-    validate: column.is_system == false
+deleteCustomColumn(columnId):
+    validate: column.isSystem == false
     within transaction:
-        UPDATE tickets SET column_id = todo_column_id
-         WHERE column_id = column_id
-        DELETE FROM columns WHERE id = column_id
-        UPDATE columns
-           SET position = position - 1
-         WHERE board_id = board_id
-           AND position > deleted_position
+        UPDATE tickets SET column_id = todoColumnId WHERE column_id = columnId
+        DELETE FROM columns WHERE id = columnId
+        UPDATE columns SET position = position - 1
+         WHERE board_id = boardId AND position > deletedPosition
 ```
 
-Tickets in a deleted custom column are moved to `TODO`. This signals "needs triage"
-and avoids implying work is complete or in progress.
+Tickets in a deleted custom column are moved to `TODO`.
 
 ### 7.3 Auto-Archiving
 
-Auto-archiving runs as a preflight step on every CLI invocation (lazy evaluation,
-not a background daemon).
+Auto-archiving runs as a preflight step on requests to board-scoped endpoints
+(triggered lazily, not by a background daemon).
 
 ```
-auto_archive(board):
-    if board.auto_archive_days == 0:
-        return  // archiving disabled for this board
+autoArchive(board):
+    if board.autoArchiveDays == 0: return
 
-    threshold = now() - board.auto_archive_days * 24h
+    threshold = now() - board.autoArchiveDays days
 
     for ticket in tickets
         where board_id = board.id
-          and column_id = done_column_id
+          and column_id = doneColumnId
           and is_deleted = false
           and updated_at < threshold:
 
@@ -582,22 +591,14 @@ auto_archive(board):
         record history entry (action: "auto_archived")
 ```
 
-**Design Decision:** Auto-archiving is lazy (triggered on CLI invocation) rather
-than daemon-driven. This avoids process management complexity for a local tool.
-The trade-off — archiving only happens on interaction — is acceptable for single-user
-use.
-
-**Design Decision:** `auto_archive_days` is a per-board setting (default 7, 0 =
-disabled). Different boards have different cadences; a daily personal board might
-archive faster than a monthly project board.
+**Design Decision:** Auto-archiving is lazy (triggered on board-scoped requests)
+rather than daemon-driven. This avoids process management complexity for a local tool.
 
 ---
 
 ## 8. History and Snapshots
 
 ### 8.1 Action Types
-
-A history entry is created for every state change:
 
 | Action | Trigger |
 |--------|---------|
@@ -616,8 +617,6 @@ A history entry is created for every state change:
 
 ### 8.2 Snapshot Format
 
-Each snapshot captures the full ticket state at the moment of change:
-
 ```json
 {
   "ticket_id": 42,
@@ -627,221 +626,42 @@ Each snapshot captures the full ticket state at the moment of change:
   "milestone_title": "v1.0",
   "parent_id": null,
   "title": "Implement search",
-  "body": "Add FTS5 support for title and body.",
+  "body": "Add full-text search support.",
   "priority": "HIGH",
   "due_date": "2026-04-01",
   "labels": [
-    {"id": 7, "name": "backend"},
-    {"id": 9, "name": "search"}
+    {"id": 7, "name": "backend"}
   ],
   "is_deleted": false,
-  "captured_at": "2026-03-12T10:30:00Z"
+  "created_by": "alice",
+  "captured_at": "2026-03-12T10:30:00"
 }
 ```
 
 ### 8.3 Deletion Semantics
 
-| Operation | Ticket Row | History Rows | FTS Index |
-|-----------|------------|-------------|-----------|
-| Soft delete | `is_deleted = 1` | Preserved + new `soft_deleted` entry | Entry removed |
-| Restore | `is_deleted = 0` | Preserved + new `restored` entry | Entry re-added |
-| Hard delete | Row deleted (CASCADE) | All deleted (CASCADE) | Entry removed |
-
-**Design Decision:** Hard delete uses `ON DELETE CASCADE` to remove all history
-entries. If audit trail preservation after hard delete is needed in the future, a
-separate immutable audit log table could be introduced without altering this design.
-For the current single-user scope, hard delete means "remove all traces."
+| Operation | Ticket Row | History Rows |
+|-----------|------------|-------------|
+| Soft delete | `is_deleted = 1` | Preserved + new `soft_deleted` entry |
+| Restore | `is_deleted = 0` | Preserved + new `restored` entry |
+| Hard delete | Row deleted (CASCADE) | All deleted (CASCADE) |
 
 ---
 
-## 9. CLI Specification
+## 9. REST API Specification
 
 ### 9.1 General Conventions
 
-```
-kan <domain> <command> [arguments] [flags]
-```
+**Base path:** `/api`
 
-**Global Flags:**
+**Headers:**
 
-| Flag | Short | Default | Description |
-|------|-------|---------|-------------|
-| `--format` | `-f` | `json` | Output format: `json`, `table`, `plain` |
-| `--board` | `-b` | config `default_board` | Board name or numeric ID |
-| `--db` | | `~/.kan/kan.db` | Database file path |
-| `--verbose` | `-v` | `false` | Include stack traces in error output |
+| Header | Required | Description |
+|--------|----------|-------------|
+| `X-User-Id` | Required for write operations | User identity; stored as `created_by` / `triggered_by` |
+| `Content-Type` | `application/json` for writes | |
 
-**Exit Codes:**
-
-| Code | Meaning |
-|------|---------|
-| 0 | Success |
-| 1 | General / internal error |
-| 2 | Invalid arguments or usage error |
-| 3 | Entity not found |
-| 4 | Constraint violation |
-
-**Design Decision:** JSON is the default output format (not table). AI agents
-consume JSON natively, and human users can configure their preferred format via
-`kan config set default_format table` or a shell alias.
-
-### 9.2 Initialization
-
-```
-kan init [--db <path>]
-```
-
-Initializes the database at the configured path and applies all pending schema
-migrations. Idempotent: safe to run multiple times.
-
-**Auto-initialization:** If the database file does not exist at startup, `kan`
-automatically initializes it before processing any command. An explicit `kan init`
-is provided for scripted or CI environments that require predictable setup.
-
-### 9.3 Board Commands
-
-```
-kan board create  --name <name> [--description <desc>] [--auto-archive-days <n>]
-kan board list
-kan board show    <board>
-kan board update  <board> [--name <name>] [--description <desc>] [--auto-archive-days <n>]
-kan board delete  <board> --force
-kan board use     <board>
-```
-
-- `<board>` accepts board name or numeric ID throughout all commands.
-- `delete` requires `--force` to confirm destruction of all contained data.
-- `use` sets `default_board` in the config file. Subsequent commands that require
-  `--board` will use this value when the flag is omitted.
-
-### 9.4 Column Commands
-
-```
-kan column list    [--board <board>]
-kan column create  --name <name> --position <pos> [--board <board>]
-kan column show    <column-id>
-kan column delete  <column-id> [--move-to <column-id>]
-```
-
-- `create --position` specifies the target 0-based index. Must satisfy
-  `position(WIP) < target < position(DONE)`.
-- `delete` moves contained tickets to `TODO` unless `--move-to` specifies another
-  non-ARCHIVED custom column.
-- System columns reject `create` (name conflict), `delete`, and `--move-to ARCHIVED`
-  operations.
-
-### 9.5 Milestone Commands
-
-```
-kan milestone create  --title <title> [--description <desc>] [--due-date <date>] [--board <board>]
-kan milestone list    [--board <board>]
-kan milestone show    <milestone-id>
-kan milestone update  <milestone-id> [--title <t>] [--description <d>] [--due-date <date>]
-kan milestone delete  <milestone-id>
-```
-
-- `delete` sets `milestone_id = NULL` on all associated tickets (does not delete them).
-- `--due-date` accepts ISO 8601 date (`YYYY-MM-DD`).
-
-### 9.6 Ticket Commands
-
-```
-kan ticket create   --title <title> [--body <body>] [--priority low|medium|high]
-                    [--column <col>] [--milestone <ms>] [--parent <ticket-id>]
-                    [--label <label>]... [--due-date <date>] [--board <board>]
-
-kan ticket list     [--board <board>] [--column <col>] [--milestone <ms>]
-                    [--priority <p>] [--label <label>]... [--parent <ticket-id>]
-                    [--due-date-before <date>] [--due-date-after <date>]
-                    [--include-deleted] [--limit <n>] [--offset <n>]
-
-kan ticket show     <ticket-id> [--include-children] [--include-comments]
-
-kan ticket update   <ticket-id> [--title <t>] [--body <b>] [--priority <p>]
-                    [--due-date <date>] [--milestone <ms>] [--parent <ticket-id>]
-
-kan ticket move     <ticket-id> --column <col>
-kan ticket delete   <ticket-id> [--hard]
-kan ticket restore  <ticket-id>
-kan ticket archive  <ticket-id>
-```
-
-**Defaults on create:** `column = TODO`, `priority = MEDIUM`.
-
-**Ticket list default sort order:** `priority ASC` (HIGH first), then `created_at ASC`
-(oldest first), then `id ASC` (tiebreaker).
-
-**Design Decision:** Sort order places highest-priority oldest tickets first. For an
-AI agent scanning a board for what to work on next, this is the most actionable
-ordering.
-
-- `move` changes `column_id` and records a `column_changed` history entry.
-- `delete` is soft by default; `--hard` permanently removes ticket and all history.
-- `restore` moves the ticket back to `TODO` and clears `is_deleted`.
-- `archive` moves the ticket directly to the `ARCHIVED` column.
-- `--label` may be specified multiple times at creation to assign multiple labels.
-
-### 9.7 Label Commands
-
-```
-kan label create  --name <name> [--color <hex>] [--board <board>]
-kan label list    [--board <board>]
-kan label show    <label-id>
-kan label update  <label-id> [--name <name>] [--color <hex>]
-kan label delete  <label-id>
-
-kan label attach  --ticket <ticket-id> <label-id>
-kan label detach  --ticket <ticket-id> <label-id>
-```
-
-- `delete` detaches the label from all tickets before removing it.
-
-### 9.8 Comment Commands
-
-```
-kan comment create  --ticket <ticket-id> --body <body>
-kan comment list    --ticket <ticket-id>
-kan comment show    <comment-id>
-kan comment update  <comment-id> --body <body>
-kan comment delete  <comment-id>
-```
-
-### 9.9 History Commands
-
-```
-kan history list  --ticket <ticket-id> [--action <action>] [--limit <n>] [--offset <n>]
-kan history show  <history-id>
-```
-
-- Results are ordered by `created_at DESC` (most recent first).
-- `--action` filters to a specific change type (see Section 8.1).
-
-### 9.10 Search Command
-
-```
-kan search --query <text> [--board <board>] [--column <col>] [--milestone <ms>]
-           [--priority <p>] [--label <label>]... [--due-date-before <date>]
-           [--due-date-after <date>] [--include-deleted]
-           [--limit <n>] [--offset <n>]
-```
-
-- `--query` is matched against the FTS5 index (title + body full-text).
-- All other flags are AND-combined structural filters applied after FTS5 ranking.
-- Results are ordered by FTS5 relevance (`rank`) descending.
-
-### 9.11 Config Commands
-
-```
-kan config get    <key>
-kan config set    <key> <value>
-kan config list
-kan config reset  <key>
-```
-
-### 9.12 Output Formats
-
-**`json` (default):** Single JSON object or array. List responses include pagination
-metadata:
+**Pagination (list responses):**
 
 ```json
 {
@@ -852,182 +672,141 @@ metadata:
 }
 ```
 
-**`table`:** Aligned column table with header row. Suitable for human terminal use.
+**Sort (ticket list default):** `priority ASC` (HIGH first), then `created_at ASC`, then `id ASC`.
 
-**`plain`:** One item per line, minimal decoration. Suitable for shell pipelines
-(`grep`, `awk`, `xargs`).
+**Query Parameters (common):**
 
----
+| Param | Type | Description |
+|-------|------|-------------|
+| `limit` | int | Default 50, max 200 |
+| `offset` | int | Default 0 |
 
-## 10. Search and Filtering
+### 9.2 HTTP Status Code Mapping
 
-### 10.1 Full-Text Search
+| Domain Error | HTTP Status |
+|---|---|
+| VALIDATION_ERROR | 400 Bad Request |
+| NOT_FOUND | 404 Not Found |
+| CONFLICT | 409 Conflict |
+| CONSTRAINT_ERROR | 422 Unprocessable Entity |
+| DB_ERROR | 500 Internal Server Error |
 
-Full-text search uses an FTS5 external content table (`tickets_fts`) synchronized
-via database triggers (see Section 6). Both `title` and `body` fields are indexed.
-
-Supported FTS5 query syntax:
-
-| Syntax | Behavior |
-|--------|----------|
-| `word` | Matches `word` in title or body |
-| `word1 word2` | Implicit AND |
-| `word1 OR word2` | Either term |
-| `"exact phrase"` | Phrase match |
-| `word*` | Prefix match |
-| `NEAR(w1 w2, N)` | Both terms within N tokens |
-
-Search results include an FTS5 relevance `rank` score, used for ordering.
-
-### 10.2 Structural Filters
-
-All `ticket list` and `search` commands support the following AND-combined filters:
-
-| Filter | Type | Behavior |
-|--------|------|----------|
-| `--column` | string/int | Exact match on column name or ID |
-| `--milestone` | string/int | Exact match on milestone title or ID |
-| `--priority` | enum | Exact match: `low`, `medium`, or `high` |
-| `--label` | string (repeatable) | Ticket must have **all** specified labels (AND) |
-| `--parent` | int | Filter by parent ticket ID |
-| `--due-date-before` | ISO date | `due_date <= value` |
-| `--due-date-after` | ISO date | `due_date >= value` |
-| `--include-deleted` | bool | Include soft-deleted tickets |
-
-**Design Decision:** Multiple `--label` flags use AND semantics. This is the more
-common need ("show me tickets tagged both `urgent` and `backend`"). OR semantics
-can be achieved by running separate queries and combining results.
-
-### 10.3 Pagination
-
-All list operations support `--limit` (default 50, max 200) and `--offset`
-(default 0). JSON output always includes `total`, `limit`, and `offset`.
-
----
-
-## 11. Configuration
-
-### 11.1 Config File Location
-
-`~/.kan/config.json`
-
-```json
-{
-  "default_board": "work",
-  "db_path": "~/.kan/kan.db",
-  "default_format": "json",
-  "auto_archive_on_startup": true
-}
-```
-
-### 11.2 Setting Precedence
+### 9.3 Board Endpoints
 
 ```
-CLI flags > Environment variables > Config file > Built-in defaults
+POST   /api/boards                           Create board
+GET    /api/boards                           List boards
+GET    /api/boards/{boardId}                 Get board
+PUT    /api/boards/{boardId}                 Update board
+DELETE /api/boards/{boardId}?force=true      Delete board (force required)
 ```
 
-| Setting | CLI Flag | Env Var | Config Key | Default |
-|---------|----------|---------|------------|---------|
-| DB path | `--db` | `KAN_DB_PATH` | `db_path` | `~/.kan/kan.db` |
-| Default board | `--board` | `KAN_BOARD` | `default_board` | (none) |
-| Output format | `--format` | `KAN_FORMAT` | `default_format` | `json` |
-| Auto-archive | — | `KAN_AUTO_ARCHIVE` | `auto_archive_on_startup` | `true` |
-
----
-
-## 12. Migration Strategy
-
-### 12.1 Repository Pattern
-
-All database access is abstracted behind repository interfaces in
-`internal/repository/interfaces.go`:
-
-```go
-type BoardRepository interface {
-    Create(ctx context.Context, board *domain.Board) error
-    GetByID(ctx context.Context, id int64) (*domain.Board, error)
-    GetByName(ctx context.Context, name string) (*domain.Board, error)
-    List(ctx context.Context) ([]*domain.Board, error)
-    Update(ctx context.Context, board *domain.Board) error
-    Delete(ctx context.Context, id int64) error
-}
-
-type TicketRepository interface {
-    Create(ctx context.Context, ticket *domain.Ticket) error
-    GetByID(ctx context.Context, id int64) (*domain.Ticket, error)
-    List(ctx context.Context, filter domain.TicketFilter) (*domain.TicketPage, error)
-    Update(ctx context.Context, ticket *domain.Ticket) error
-    Move(ctx context.Context, id int64, columnID int64) error
-    SoftDelete(ctx context.Context, id int64) error
-    Restore(ctx context.Context, id int64) error
-    HardDelete(ctx context.Context, id int64) error
-}
-
-// Equivalent interfaces exist for:
-// ColumnRepository, MilestoneRepository, LabelRepository,
-// CommentRepository, HistoryRepository, SearchRepository
-```
-
-The service layer depends only on these interfaces. The concrete adapter
-(`internal/sqlite/`) is injected at binary startup.
-
-### 12.2 SQL Dialect Isolation
-
-All SQLite-specific syntax is confined to `internal/sqlite/`:
-
-- `AUTOINCREMENT`, `strftime()`, FTS5 virtual tables, and triggers
-- `INTEGER PRIMARY KEY` type affinity behavior
-
-A future `internal/mysql/` package implements the same interfaces using
-MySQL-compatible SQL (e.g., `AUTO_INCREMENT`, `NOW()`, `FULLTEXT` indexes).
-
-**Design Decision:** No ORM. Raw SQL with the repository pattern provides explicit
-control over query shapes and makes dialect differences visible at the boundary.
-An ORM would obscure the SQLite ↔ MySQL migration seam.
-
-### 12.3 Schema Migration Runner
-
-Migrations are embedded in the Go binary via `embed.FS` and applied sequentially
-on startup. Each migration is wrapped in a transaction and recorded in
-`schema_migrations`.
+### 9.4 Column Endpoints
 
 ```
-run_migrations(db):
-    applied = SELECT version FROM schema_migrations ORDER BY version
-    for each file in migrations/ ORDER BY version:
-        if file.version in applied: continue
-        BEGIN TRANSACTION
-        execute file.sql
-        INSERT INTO schema_migrations(version) VALUES (file.version)
-        COMMIT
+GET    /api/boards/{boardId}/columns         List columns
+POST   /api/boards/{boardId}/columns         Create custom column
+GET    /api/columns/{columnId}               Get column
+DELETE /api/columns/{columnId}               Delete custom column
+       ?moveTo={columnId}                     Optional: move tickets to another column
 ```
 
-### 12.4 SQLite → MySQL Data Migration Path
+### 9.5 Milestone Endpoints
 
-When MySQL support is implemented:
+```
+POST   /api/boards/{boardId}/milestones      Create milestone
+GET    /api/boards/{boardId}/milestones      List milestones
+GET    /api/milestones/{milestoneId}         Get milestone
+PUT    /api/milestones/{milestoneId}         Update milestone
+DELETE /api/milestones/{milestoneId}         Delete milestone
+```
 
-1. Implement `internal/mysql/` conforming to repository interfaces.
-2. Add `kan migrate export --format mysql-sql` to dump SQLite data as MySQL-compatible
-   INSERT statements (handling TEXT timestamp → DATETIME conversion, etc.).
-3. Add `kan migrate import --file <dump.sql>` to load the dump into MySQL.
-4. Switch adapter via config: `"db_driver": "mysql"`, `"db_dsn": "user:pass@/dbname"`.
+### 9.6 Ticket Endpoints
 
----
+```
+POST   /api/boards/{boardId}/tickets         Create ticket
+GET    /api/boards/{boardId}/tickets         List tickets (with filters)
+GET    /api/tickets/{ticketId}               Get ticket
+       ?includeChildren=true
+       ?includeComments=true
+PUT    /api/tickets/{ticketId}               Update ticket
+PATCH  /api/tickets/{ticketId}/move          Move ticket to column { "columnId": 3 }
+DELETE /api/tickets/{ticketId}               Soft delete
+DELETE /api/tickets/{ticketId}?hard=true     Hard delete
+POST   /api/tickets/{ticketId}/restore       Restore soft-deleted ticket
+POST   /api/tickets/{ticketId}/archive       Move to ARCHIVED column
+```
 
-## 13. Error Handling
+**Ticket list query parameters:**
 
-### 13.1 Error Categories
+| Param | Type | Behavior |
+|-------|------|----------|
+| `column` | string/int | Filter by column name or ID |
+| `milestone` | string/int | Filter by milestone title or ID |
+| `priority` | enum | `LOW`, `MEDIUM`, `HIGH` |
+| `label` | string (repeatable) | AND semantics; ticket must have all |
+| `parent` | int | Filter by parent ticket ID |
+| `author` | string | Filter by `created_by` value |
+| `dueDateBefore` | ISO date | `due_date <= value` |
+| `dueDateAfter` | ISO date | `due_date >= value` |
+| `includeDeleted` | bool | Include soft-deleted tickets |
 
-| Category | Examples | Behavior |
-|----------|----------|----------|
-| Validation | Missing required field, invalid priority | Exit 2, describe the invalid field |
-| Not Found | Board/ticket/label ID does not exist | Exit 3 |
-| Conflict | Duplicate board name, duplicate label per board | Exit 4, identify the conflicting value |
-| Constraint | Delete system column, parent depth > 2 | Exit 4, explain the invariant |
-| Database | SQLite I/O error, corrupt file | Exit 1, include underlying error in verbose mode |
-| Configuration | Missing DB path, invalid config JSON | Exit 1, identify the problematic key |
+### 9.7 Label Endpoints
 
-### 13.2 JSON Error Response
+```
+POST   /api/boards/{boardId}/labels          Create label
+GET    /api/boards/{boardId}/labels          List labels
+GET    /api/labels/{labelId}                 Get label
+PUT    /api/labels/{labelId}                 Update label
+DELETE /api/labels/{labelId}                 Delete label
+
+POST   /api/tickets/{ticketId}/labels/{labelId}    Attach label
+DELETE /api/tickets/{ticketId}/labels/{labelId}    Detach label
+```
+
+### 9.8 Comment Endpoints
+
+```
+POST   /api/tickets/{ticketId}/comments      Create comment
+GET    /api/tickets/{ticketId}/comments      List comments
+GET    /api/comments/{commentId}             Get comment
+PUT    /api/comments/{commentId}             Update comment
+DELETE /api/comments/{commentId}             Delete comment
+```
+
+### 9.9 History Endpoints
+
+```
+GET    /api/tickets/{ticketId}/history       List history entries
+       ?action={actionType}                   Filter by action type
+       &limit={n}&offset={n}
+GET    /api/history/{historyId}              Get history entry
+```
+
+Results ordered by `created_at DESC`.
+
+### 9.10 Search Endpoint
+
+```
+GET    /api/search
+       ?q={text}                             Full-text search (FULLTEXT activated only when present)
+       &board={boardId}                       Structural filter
+       &column={col}                          Structural filter
+       &milestone={ms}                        Structural filter
+       &priority={p}                          Structural filter
+       &label={label}                         Structural filter (repeatable)
+       &author={userId}                       Structural filter on created_by
+       &dueDateBefore={date}                  Structural filter
+       &dueDateAfter={date}                   Structural filter
+       &includeDeleted={bool}                 Include soft-deleted
+       &limit={n}&offset={n}
+```
+
+**Critical rule:** `MATCH ... AGAINST` (FULLTEXT) is only executed when `q` is
+present and non-empty. All other parameters are always applied as indexed WHERE
+conditions regardless of whether `q` is provided.
+
+### 9.11 Error Response Format
 
 ```json
 {
@@ -1042,96 +821,337 @@ When MySQL support is implemented:
 }
 ```
 
-### 13.3 Error Codes
+---
 
-| Code | Exit | Description |
+## 10. Search and Filtering
+
+### 10.1 Full-Text Search
+
+**Activated only when `q` is present.** Uses MySQL `MATCH ... AGAINST` with `IN BOOLEAN MODE`.
+
+```sql
+-- Only when q is present:
+WHERE MATCH(title, body) AGAINST (:q IN BOOLEAN MODE)
+  AND is_deleted = 0          -- always applied
+  AND board_id = :boardId     -- if provided
+  AND priority = :priority    -- if provided
+  AND created_by = :author    -- if provided
+```
+
+**When `q` is absent**, the query uses only indexed WHERE conditions:
+
+```sql
+WHERE board_id = :boardId
+  AND priority = :priority
+  AND created_by = :author
+  AND is_deleted = 0
+-- No FULLTEXT scan
+```
+
+### 10.2 Why This Matters
+
+| Scenario | q | Result |
+|----------|---|--------|
+| Find by author | absent | Fast index scan on `created_by` |
+| Find by priority | absent | Fast index scan on `priority` |
+| Full-text search + filter | "fix bug" | FULLTEXT + WHERE filters |
+| Author search (not FTS) | absent, `author=alice` | Index scan on `created_by` only |
+
+**Design Decision:** `author` is a structural filter on `created_by`, never a
+full-text search term. Searching by user ID is always O(log n) via index.
+
+### 10.3 Pagination
+
+All list and search endpoints support `limit` (default 50, max 200) and `offset`
+(default 0). Responses always include `total`, `limit`, and `offset`.
+
+---
+
+## 11. User Identity and Audit
+
+### 11.1 X-User-Id Header
+
+All requests may include `X-User-Id`. For write operations (POST, PUT, PATCH, DELETE),
+this value is required and stored as `created_by` / `triggered_by` on the created
+or modified entity.
+
+```kotlin
+// UserContextFilter extracts the header and stores in ThreadLocal
+class UserContextFilter : OncePerRequestFilter() {
+    override fun doFilterInternal(...) {
+        val userId = request.getHeader("X-User-Id") ?: "anonymous"
+        UserContext.set(userId)
+        filterChain.doFilter(request, response)
+        UserContext.clear()
+    }
+}
+```
+
+**Design Decision:** If `X-User-Id` is absent on a write operation, the system
+defaults to `"anonymous"` rather than rejecting the request. This keeps the API
+usable without client changes, while still recording attribution. A future
+authentication layer can enforce the header.
+
+### 11.2 Audit Logging
+
+All write operations are logged by `AuditLogFilter`:
+
+```
+[AUDIT] userId=alice method=POST path=/api/boards/1/tickets status=201 duration=45ms
+[AUDIT] userId=alice method=DELETE path=/api/tickets/42 status=200 duration=12ms
+```
+
+Log format includes: `userId`, `method`, `path`, `status`, `duration`. Request body
+is NOT logged in the audit log (privacy; may contain sensitive data). Use
+application debug logging for full request/response tracing.
+
+### 11.3 created_by Fields
+
+| Entity | Field | Source |
+|--------|-------|--------|
+| Board | `created_by` | X-User-Id at creation |
+| Ticket | `created_by` | X-User-Id at creation |
+| Milestone | `created_by` | X-User-Id at creation |
+| Label | `created_by` | X-User-Id at creation |
+| Comment | `created_by` | X-User-Id at creation |
+| HistoryEntry | `triggered_by` | X-User-Id at time of state change |
+
+---
+
+## 12. Configuration
+
+### 12.1 application.yml
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/kan?useSSL=false&serverTimezone=UTC&characterEncoding=UTF-8
+    username: kan
+    password: kan
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+kan:
+  auto-archive:
+    enabled: true     # Global switch; per-board setting (autoArchiveDays=0) also disables
+```
+
+### 12.2 docker-compose.yml
+
+```yaml
+version: '3.8'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: kan-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: kan
+      MYSQL_USER: kan
+      MYSQL_PASSWORD: kan
+    ports:
+      - "3306:3306"
+    volumes:
+      - kan_mysql_data:/var/lib/mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+
+volumes:
+  kan_mysql_data:
+```
+
+### 12.3 Environment Variables
+
+| Variable | Maps To | Default |
+|----------|---------|---------|
+| `KAN_DB_URL` | `spring.datasource.url` | see above |
+| `KAN_DB_USER` | `spring.datasource.username` | `kan` |
+| `KAN_DB_PASSWORD` | `spring.datasource.password` | `kan` |
+| `KAN_AUTO_ARCHIVE` | `kan.auto-archive.enabled` | `true` |
+| `SERVER_PORT` | `server.port` | `8080` |
+
+---
+
+## 13. Migration Strategy
+
+### 13.1 Repository Pattern
+
+All database access is abstracted behind port interfaces in
+`application/port/out/`:
+
+```kotlin
+interface BoardRepository {
+    fun save(board: Board): Board
+    fun findById(id: Long): Board?
+    fun findByName(name: String): Board?
+    fun findAll(): List<Board>
+    fun update(board: Board): Board
+    fun delete(id: Long)
+}
+
+interface TicketRepository {
+    fun save(ticket: Ticket): Ticket
+    fun findById(id: Long): Ticket?
+    fun findAll(filter: TicketFilter): TicketPage
+    fun update(ticket: Ticket): Ticket
+    fun move(id: Long, columnId: Long)
+    fun softDelete(id: Long)
+    fun restore(id: Long)
+    fun hardDelete(id: Long)
+}
+
+// Equivalent interfaces for:
+// ColumnRepository, MilestoneRepository, LabelRepository,
+// CommentRepository, HistoryRepository, SearchRepository
+```
+
+Application services depend only on these interfaces. The JOOQ adapter
+(`adapter/out/persistence/`) implements them.
+
+### 13.2 Flyway Schema Migrations
+
+Migrations are managed by Flyway (`spring.flyway.enabled=true`). Files in
+`src/main/resources/db/migration/` follow the naming convention `V{n}__{description}.sql`.
+
+Each migration is applied once and tracked in `flyway_schema_history`.
+
+### 13.3 JOOQ Code Generation
+
+JOOQ code is generated from the MySQL schema via the JOOQ Gradle plugin. Generated
+code lives in `build/generated-sources/jooq/` and is excluded from version control.
+
+```kotlin
+// build.gradle.kts
+jooq {
+    configurations {
+        create("main") {
+            jooqConfiguration.apply {
+                jdbc.apply {
+                    driver = "com.mysql.cj.jdbc.Driver"
+                    url = "jdbc:mysql://localhost:3306/kan"
+                    user = "kan"
+                    password = "kan"
+                }
+                generator.apply {
+                    database.apply {
+                        name = "org.jooq.meta.mysql.MySQLDatabase"
+                        inputSchema = "kan"
+                    }
+                    target.apply {
+                        packageName = "com.github.yourname.kan.adapter.out.persistence.jooq"
+                        directory = "build/generated-sources/jooq"
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+### 13.4 Adapter Replacement
+
+To replace JOOQ with another ORM/adapter:
+1. Implement the `application/port/out/` interfaces in a new `adapter/out/` package.
+2. Update Spring `@Configuration` to inject the new implementations.
+3. No changes required in domain or application service layers.
+
+---
+
+## 14. Error Handling
+
+### 14.1 Error Categories
+
+| Category | Trigger | HTTP Status |
+|----------|---------|-------------|
+| Validation | Missing required field, invalid priority | 400 |
+| Not Found | Entity ID does not exist | 404 |
+| Conflict | Duplicate board name, duplicate label per board | 409 |
+| Constraint | Delete system column, parent depth > 2 | 422 |
+| Database | MySQL I/O error, connection failure | 500 |
+
+### 14.2 Error Codes
+
+| Code | HTTP | Description |
 |------|------|-------------|
-| `VALIDATION_ERROR` | 2 | Input does not satisfy field requirements |
-| `NOT_FOUND` | 3 | Entity does not exist |
-| `CONFLICT` | 4 | Uniqueness constraint violated |
-| `CONSTRAINT_ERROR` | 4 | Business rule violated |
-| `DB_ERROR` | 1 | Database-level failure |
-| `CONFIG_ERROR` | 1 | Configuration problem |
+| `VALIDATION_ERROR` | 400 | Input does not satisfy field requirements |
+| `NOT_FOUND` | 404 | Entity does not exist |
+| `CONFLICT` | 409 | Uniqueness constraint violated |
+| `CONSTRAINT_ERROR` | 422 | Business rule violated |
+| `DB_ERROR` | 500 | Database-level failure |
 
 ---
 
-## 14. Extension Points
+## 15. Extension Points
 
-The following areas are designed for extension without breaking existing behavior:
+### 15.1 Authentication
 
-### 14.1 Additional Database Backends
+Replace `X-User-Id` passthrough with a proper auth layer (JWT, OAuth2) by:
+1. Implementing a Spring Security filter that validates the token.
+2. Extracting the authenticated user ID and placing it in `UserContext`.
+3. No changes required in application services or domain.
 
-Implement repository interfaces in a new `internal/<driver>/` package. No changes
-required in the service or CLI layers.
+### 15.2 Additional Database Backends
 
-### 14.2 Desktop GUI
+Implement the `application/port/out/` interfaces in a new adapter package.
+No changes required in application services or domain.
 
-The service layer returns structured Go domain types suitable for direct use by a
-GUI framework (e.g., Wails). All business logic lives in `internal/service/`; the
-GUI consumes the same service layer as the CLI.
+### 15.3 Client Interfaces
 
-### 14.3 Event / Webhook System
+Build a CLI client, web frontend, or desktop app that calls the REST API.
+The server layer is the single source of truth.
 
-Every state change produces a history entry. A future event bus could subscribe to
-history creation and dispatch notifications (Slack, webhook, desktop notification)
-without modifying the core write path.
+### 15.4 Event / Notification System
 
-### 14.4 Bulk Import / Export
-
-The snapshot JSON format (Section 8.2) provides a stable ticket serialization
-schema. Bulk import and export commands can be built on top of the existing
-repository layer.
-
-### 14.5 Custom Fields
-
-Not currently supported. If needed, a `ticket_custom_fields (ticket_id, key, value)`
-table can be added without modifying the core ticket schema.
+Every state change produces a history entry. A future event bus (Spring Events,
+Kafka) can subscribe to history creation for notifications.
 
 ---
 
-## 15. Implementation Checklist
+## 16. Implementation Checklist
 
 ### Phase 1 — Foundation
-- [ ] Go module and package scaffold
-- [ ] Domain model types (`internal/domain/`)
-- [ ] Repository interfaces (`internal/repository/`)
-- [ ] SQLite adapter and initial schema migration (`internal/sqlite/`)
-- [ ] Migration runner with `embed.FS`
-- [ ] Config file loading (precedence: flag > env > file > default)
-- [ ] `kan init` command (idempotent DB initialization)
+- [ ] Gradle build setup (Spring Boot, JOOQ, Flyway, Testcontainers)
+- [ ] docker-compose.yml for MySQL
+- [ ] Domain model classes (`domain/`)
+- [ ] Repository port interfaces (`application/port/out/`)
+- [ ] Use case port interfaces (`application/port/in/`)
+- [ ] Flyway migration V1 (full DDL)
+- [ ] JOOQ code generation configuration
+- [ ] `UserContextFilter` (X-User-Id extraction)
+- [ ] `AuditLogFilter` (write operation logging)
+- [ ] `GlobalExceptionHandler` (error → JSON response + HTTP status)
 
 ### Phase 2 — Core Entities
-- [ ] Board CRUD (service + SQLite + CLI)
-- [ ] `kan board use` (default board config)
-- [ ] Column system: system column initialization on board create
+- [ ] Board CRUD (service + JOOQ adapter + controller)
+- [ ] Column system: system column initialization on board create (transactional)
 - [ ] Column CRUD with position management and system-column guards
 - [ ] Milestone CRUD
 - [ ] Label CRUD
 
 ### Phase 3 — Tickets
 - [ ] Ticket CRUD with soft/hard delete and restore
-- [ ] Ticket-label attach/detach
+- [ ] Ticket-label attach/detach (conflict = 409 on duplicate attach)
 - [ ] Ticket move with history entry
 - [ ] Parent-child relationship with 2-level depth enforcement
 - [ ] Comment CRUD
 
 ### Phase 4 — History and Search
-- [ ] History entry creation on every state change
-- [ ] Snapshot JSON generation
-- [ ] FTS5 virtual table and sync triggers
-- [ ] `kan search` command with structural filters
-- [ ] Auto-archiving preflight on CLI startup
+- [ ] History entry creation on every state change (triggered_by from UserContext)
+- [ ] Snapshot JSON generation (Section 8.2 format)
+- [ ] Search endpoint: FULLTEXT only when `q` present; structural filters always indexed
+- [ ] Auto-archiving preflight on board-scoped requests
 
 ### Phase 5 — Polish
-- [ ] Output formatters: JSON (default), table, plain
 - [ ] Pagination for all list operations
-- [ ] `kan config` commands
-- [ ] Error taxonomy and consistent exit codes
-- [ ] Unit tests for service layer (with mock repositories)
-- [ ] Integration tests against real SQLite (temp file per test)
+- [ ] Input validation (@Valid, custom validators)
+- [ ] Unit tests for application services (mock repositories)
+- [ ] Integration tests against real MySQL (Testcontainers)
+- [ ] Audit log verification tests
 
 ### Phase 6 — Future
-- [ ] MySQL adapter
-- [ ] Data migration tooling (`kan migrate export/import`)
-- [ ] Desktop GUI integration (Wails)
-- [ ] Event/notification system
+- [ ] Authentication middleware (JWT / OAuth2)
+- [ ] Additional persistence adapter (if needed)
+- [ ] Client interface (CLI wrapper, web UI)
+- [ ] Event / notification system

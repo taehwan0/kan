@@ -7,7 +7,6 @@ import org.buddy.kan.application.port.out.ColumnRepository
 import org.buddy.kan.application.port.out.Transactor
 import org.buddy.kan.domain.board.Board
 import org.buddy.kan.domain.board.BoardException
-import org.buddy.kan.domain.column.Column
 import org.buddy.kan.domain.common.Page
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -15,15 +14,18 @@ import org.mockito.kotlin.*
 import java.time.LocalDateTime
 
 class BoardServiceTest {
-
     private val boardRepo: BoardRepository = mock()
     private val columnRepo: ColumnRepository = mock()
-    private val transactor: Transactor = mock {
-        on { withTransaction(any<() -> Any>()) } doAnswer { it.getArgument<() -> Any>(0).invoke() }
-    }
+    private val transactor: Transactor =
+        mock {
+            on { withTransaction(any<() -> Any>()) } doAnswer { it.getArgument<() -> Any>(0).invoke() }
+        }
     private val service = BoardService(boardRepo, columnRepo, transactor)
 
-    private fun board(id: Long = 1L, name: String = "Test Board") = Board(
+    private fun board(
+        id: Long = 1L,
+        name: String = "Test Board",
+    ) = Board(
         id = id,
         name = name,
         description = "",
@@ -35,12 +37,13 @@ class BoardServiceTest {
 
     @Test
     fun `createBoard - 정상`() {
-        val command = CreateBoardUseCase.CreateBoardCommand(
-            name = "My Board",
-            description = "desc",
-            autoArchiveDays = 7,
-            createdBy = "user1",
-        )
+        val command =
+            CreateBoardUseCase.CreateBoardCommand(
+                name = "My Board",
+                description = "desc",
+                autoArchiveDays = 7,
+                createdBy = "user1",
+            )
         whenever(boardRepo.findByName("My Board")).thenReturn(null)
         whenever(boardRepo.save(any())).thenReturn(board(1L, "My Board"))
         whenever(columnRepo.initializeSystemColumns(1L)).thenReturn(emptyList())
@@ -54,10 +57,11 @@ class BoardServiceTest {
 
     @Test
     fun `createBoard - 이름 중복 시 DuplicateName 예외`() {
-        val command = CreateBoardUseCase.CreateBoardCommand(
-            name = "Duplicate",
-            createdBy = "user1",
-        )
+        val command =
+            CreateBoardUseCase.CreateBoardCommand(
+                name = "Duplicate",
+                createdBy = "user1",
+            )
         whenever(boardRepo.findByName("Duplicate")).thenReturn(board(name = "Duplicate"))
 
         assertThrows<BoardException.DuplicateName> {

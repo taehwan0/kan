@@ -88,9 +88,11 @@ val applySchema by tasks.registering(Exec::class) {
     val sqlFile = file("src/main/resources/db/migration/V1__initial.sql")
     commandLine(
         "mysql",
-        "-u", dbUser,
+        "-u",
+        dbUser,
         "-p$dbPassword",
-        "-h", "127.0.0.1",
+        "-h",
+        "127.0.0.1",
         "--force",
         "kan",
     )
@@ -164,7 +166,7 @@ detekt {
     ignoreFailures = false
     source.setFrom(
         "src/main/kotlin",
-        "src/test/kotlin"
+        "src/test/kotlin",
     )
 }
 

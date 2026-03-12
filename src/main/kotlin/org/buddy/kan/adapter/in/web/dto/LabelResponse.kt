@@ -12,13 +12,14 @@ data class LabelResponse(
     val createdAt: LocalDateTime,
 ) {
     companion object {
-        fun from(label: Label) = LabelResponse(
-            id = label.id,
-            boardId = label.boardId,
-            name = label.name,
-            color = label.color,
-            createdBy = label.createdBy,
-            createdAt = label.createdAt,
-        )
+        fun from(label: Label) =
+            LabelResponse(
+                id = label.id,
+                boardId = label.boardId,
+                name = label.name,
+                color = label.color,
+                createdBy = label.createdBy,
+                createdAt = label.createdAt,
+            )
     }
 }

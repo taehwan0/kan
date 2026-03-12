@@ -9,8 +9,6 @@ import javax.sql.DataSource
 
 @Configuration
 class JooqConfig {
-
     @Bean
-    fun dslContext(dataSource: DataSource): DSLContext =
-        DSL.using(dataSource, SQLDialect.MYSQL)
+    fun dslContext(dataSource: DataSource): DSLContext = DSL.using(dataSource, SQLDialect.MYSQL)
 }

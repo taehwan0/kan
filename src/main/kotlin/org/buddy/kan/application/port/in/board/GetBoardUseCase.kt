@@ -5,5 +5,9 @@ import org.buddy.kan.domain.common.Page
 
 interface GetBoardUseCase {
     fun getBoard(id: Long): Board
-    fun listBoards(limit: Int, offset: Int): Page<Board>
+
+    fun listBoards(
+        limit: Int,
+        offset: Int,
+    ): Page<Board>
 }

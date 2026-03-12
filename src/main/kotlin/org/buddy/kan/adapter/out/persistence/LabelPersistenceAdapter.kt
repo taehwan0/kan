@@ -12,48 +12,60 @@ import org.springframework.stereotype.Repository
 class LabelPersistenceAdapter(
     private val dsl: DSLContext,
 ) : LabelRepository {
-
     override fun save(label: Label): Label {
-        val record = dsl.insertInto(LABELS)
-            .set(LABELS.BOARD_ID, label.boardId)
-            .set(LABELS.NAME, label.name)
-            .set(LABELS.COLOR, label.color)
-            .set(LABELS.CREATED_BY, label.createdBy)
-            .returning()
-            .fetchOne()!!
+        val record =
+            dsl
+                .insertInto(LABELS)
+                .set(LABELS.BOARD_ID, label.boardId)
+                .set(LABELS.NAME, label.name)
+                .set(LABELS.COLOR, label.color)
+                .set(LABELS.CREATED_BY, label.createdBy)
+                .returning()
+                .fetchOne()!!
         return record.toLabel()
     }
 
-    override fun findById(id: Long): Label? {
-        return dsl.selectFrom(LABELS)
+    override fun findById(id: Long): Label? =
+        dsl
+            .selectFrom(LABELS)
             .where(LABELS.ID.eq(id))
             .fetchOne()
             ?.toLabel()
-    }
 
-    override fun findByBoardId(boardId: Long, limit: Int, offset: Int): Page<Label> {
+    override fun findByBoardId(
+        boardId: Long,
+        limit: Int,
+        offset: Int,
+    ): Page<Label> {
         val total = dsl.fetchCount(LABELS, LABELS.BOARD_ID.eq(boardId)).toLong()
-        val items = dsl.selectFrom(LABELS)
-            .where(LABELS.BOARD_ID.eq(boardId))
-            .orderBy(LABELS.CREATED_AT.desc())
-            .limit(limit)
-            .offset(offset)
-            .fetch()
-            .map { it.toLabel() }
+        val items =
+            dsl
+                .selectFrom(LABELS)
+                .where(LABELS.BOARD_ID.eq(boardId))
+                .orderBy(LABELS.CREATED_AT.desc())
+                .limit(limit)
+                .offset(offset)
+                .fetch()
+                .map { it.toLabel() }
         return Page(items = items, total = total, limit = limit, offset = offset)
     }
 
-    override fun findByBoardIdAndName(boardId: Long, name: String): Label? {
-        return dsl.selectFrom(LABELS)
+    override fun findByBoardIdAndName(
+        boardId: Long,
+        name: String,
+    ): Label? =
+        dsl
+            .selectFrom(LABELS)
             .where(LABELS.BOARD_ID.eq(boardId).and(LABELS.NAME.eq(name)))
             .fetchOne()
             ?.toLabel()
-    }
 
-    override fun findByTicketId(ticketId: Long): List<Label> {
-        return dsl.select(LABELS.fields().toList())
+    override fun findByTicketId(ticketId: Long): List<Label> =
+        dsl
+            .select(LABELS.fields().toList())
             .from(LABELS)
-            .join(TICKET_LABELS).on(LABELS.ID.eq(TICKET_LABELS.LABEL_ID))
+            .join(TICKET_LABELS)
+            .on(LABELS.ID.eq(TICKET_LABELS.LABEL_ID))
             .where(TICKET_LABELS.TICKET_ID.eq(ticketId))
             .fetch()
             .map { r ->
@@ -66,10 +78,10 @@ class LabelPersistenceAdapter(
                     createdAt = r.get(LABELS.CREATED_AT)!!,
                 )
             }
-    }
 
     override fun update(label: Label): Label {
-        dsl.update(LABELS)
+        dsl
+            .update(LABELS)
             .set(LABELS.NAME, label.name)
             .set(LABELS.COLOR, label.color)
             .where(LABELS.ID.eq(label.id))
@@ -78,37 +90,49 @@ class LabelPersistenceAdapter(
     }
 
     override fun delete(id: Long) {
-        dsl.deleteFrom(LABELS)
+        dsl
+            .deleteFrom(LABELS)
             .where(LABELS.ID.eq(id))
             .execute()
     }
 
-    override fun attachToTicket(ticketId: Long, labelId: Long) {
-        dsl.insertInto(TICKET_LABELS)
+    override fun attachToTicket(
+        ticketId: Long,
+        labelId: Long,
+    ) {
+        dsl
+            .insertInto(TICKET_LABELS)
             .set(TICKET_LABELS.TICKET_ID, ticketId)
             .set(TICKET_LABELS.LABEL_ID, labelId)
             .execute()
     }
 
-    override fun detachFromTicket(ticketId: Long, labelId: Long) {
-        dsl.deleteFrom(TICKET_LABELS)
+    override fun detachFromTicket(
+        ticketId: Long,
+        labelId: Long,
+    ) {
+        dsl
+            .deleteFrom(TICKET_LABELS)
             .where(TICKET_LABELS.TICKET_ID.eq(ticketId).and(TICKET_LABELS.LABEL_ID.eq(labelId)))
             .execute()
     }
 
-    override fun isAttached(ticketId: Long, labelId: Long): Boolean {
-        return dsl.fetchCount(
+    override fun isAttached(
+        ticketId: Long,
+        labelId: Long,
+    ): Boolean =
+        dsl.fetchCount(
             TICKET_LABELS,
-            TICKET_LABELS.TICKET_ID.eq(ticketId).and(TICKET_LABELS.LABEL_ID.eq(labelId))
+            TICKET_LABELS.TICKET_ID.eq(ticketId).and(TICKET_LABELS.LABEL_ID.eq(labelId)),
         ) > 0
-    }
 
-    private fun org.buddy.kan.adapter.`out`.persistence.jooq.tables.records.LabelsRecord.toLabel() = Label(
-        id = id!!,
-        boardId = boardId,
-        name = name,
-        color = color ?: "#808080",
-        createdBy = createdBy,
-        createdAt = createdAt!!,
-    )
+    private fun org.buddy.kan.adapter.`out`.persistence.jooq.tables.records.LabelsRecord.toLabel() =
+        Label(
+            id = id!!,
+            boardId = boardId,
+            name = name,
+            color = color ?: "#808080",
+            createdBy = createdBy,
+            createdAt = createdAt!!,
+        )
 }

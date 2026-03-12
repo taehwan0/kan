@@ -12,13 +12,14 @@ data class ColumnResponse(
     val createdAt: LocalDateTime,
 ) {
     companion object {
-        fun from(column: Column) = ColumnResponse(
-            id = column.id,
-            boardId = column.boardId,
-            name = column.name,
-            position = column.position,
-            isSystem = column.isSystem,
-            createdAt = column.createdAt,
-        )
+        fun from(column: Column) =
+            ColumnResponse(
+                id = column.id,
+                boardId = column.boardId,
+                name = column.name,
+                position = column.position,
+                isSystem = column.isSystem,
+                createdAt = column.createdAt,
+            )
     }
 }

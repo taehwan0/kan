@@ -15,11 +15,19 @@ interface CreateCommentUseCase {
 
 interface GetCommentUseCase {
     fun getComment(id: Long): Comment
-    fun listComments(ticketId: Long, limit: Int, offset: Int): Page<Comment>
+
+    fun listComments(
+        ticketId: Long,
+        limit: Int,
+        offset: Int,
+    ): Page<Comment>
 }
 
 interface UpdateCommentUseCase {
-    fun updateComment(id: Long, body: String): Comment
+    fun updateComment(
+        id: Long,
+        body: String,
+    ): Comment
 }
 
 interface DeleteCommentUseCase {

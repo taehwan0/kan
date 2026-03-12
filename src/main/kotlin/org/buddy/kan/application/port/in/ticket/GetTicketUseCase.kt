@@ -6,7 +6,12 @@ import org.buddy.kan.domain.ticket.Ticket
 import org.buddy.kan.domain.ticket.TicketFilter
 
 interface GetTicketUseCase {
-    fun getTicket(id: Long, includeChildren: Boolean = false, includeComments: Boolean = false): TicketDetail
+    fun getTicket(
+        id: Long,
+        includeChildren: Boolean = false,
+        includeComments: Boolean = false,
+    ): TicketDetail
+
     fun listTickets(filter: TicketFilter): Page<Ticket>
 
     data class TicketDetail(

@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 
 class GlobalExceptionHandlerTest {
-
     private val handler = GlobalExceptionHandler()
 
     @Test

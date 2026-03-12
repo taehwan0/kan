@@ -15,15 +15,16 @@ data class MilestoneResponse(
     val updatedAt: LocalDateTime,
 ) {
     companion object {
-        fun from(m: Milestone) = MilestoneResponse(
-            id = m.id,
-            boardId = m.boardId,
-            title = m.title,
-            description = m.description,
-            dueDate = m.dueDate,
-            createdBy = m.createdBy,
-            createdAt = m.createdAt,
-            updatedAt = m.updatedAt,
-        )
+        fun from(m: Milestone) =
+            MilestoneResponse(
+                id = m.id,
+                boardId = m.boardId,
+                title = m.title,
+                description = m.description,
+                dueDate = m.dueDate,
+                createdBy = m.createdBy,
+                createdAt = m.createdAt,
+                updatedAt = m.updatedAt,
+            )
     }
 }

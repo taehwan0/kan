@@ -14,11 +14,10 @@ class ColumnController(
     private val getColumnUseCase: GetColumnUseCase,
     private val deleteColumnUseCase: DeleteColumnUseCase,
 ) {
-
     @GetMapping("/api/boards/{boardId}/columns")
-    fun listColumns(@PathVariable boardId: Long): List<ColumnResponse> {
-        return getColumnUseCase.listColumns(boardId).map { ColumnResponse.from(it) }
-    }
+    fun listColumns(
+        @PathVariable boardId: Long,
+    ): List<ColumnResponse> = getColumnUseCase.listColumns(boardId).map { ColumnResponse.from(it) }
 
     @PostMapping("/api/boards/{boardId}/columns")
     @ResponseStatus(HttpStatus.CREATED)
@@ -31,13 +30,15 @@ class ColumnController(
     }
 
     @GetMapping("/api/columns/{columnId}")
-    fun getColumn(@PathVariable columnId: Long): ColumnResponse {
-        return ColumnResponse.from(getColumnUseCase.getColumn(columnId))
-    }
+    fun getColumn(
+        @PathVariable columnId: Long,
+    ): ColumnResponse = ColumnResponse.from(getColumnUseCase.getColumn(columnId))
 
     @DeleteMapping("/api/columns/{columnId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun deleteColumn(@PathVariable columnId: Long) {
+    fun deleteColumn(
+        @PathVariable columnId: Long,
+    ) {
         deleteColumnUseCase.deleteColumn(columnId)
     }
 }

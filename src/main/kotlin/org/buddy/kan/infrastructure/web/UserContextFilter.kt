@@ -8,7 +8,6 @@ import org.springframework.web.filter.OncePerRequestFilter
 
 @Component
 class UserContextFilter : OncePerRequestFilter() {
-
     override fun doFilterInternal(
         request: HttpServletRequest,
         response: HttpServletResponse,

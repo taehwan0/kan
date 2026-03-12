@@ -4,12 +4,10 @@ import jakarta.servlet.FilterChain
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
-import org.mockito.kotlin.verifyNoInteractions
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 
 class AuditLogFilterTest {
-
     private val filter = AuditLogFilter()
     private val chain: FilterChain = mock()
 

@@ -1,6 +1,8 @@
 package org.buddy.kan.domain.history
 
-enum class ActionType(val value: String) {
+enum class ActionType(
+    val value: String,
+) {
     CREATED("created"),
     COLUMN_CHANGED("column_changed"),
     PRIORITY_CHANGED("priority_changed"),

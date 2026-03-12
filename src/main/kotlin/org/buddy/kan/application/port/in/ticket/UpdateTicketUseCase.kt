@@ -5,7 +5,10 @@ import org.buddy.kan.domain.ticket.Ticket
 import java.time.LocalDate
 
 interface UpdateTicketUseCase {
-    fun updateTicket(id: Long, command: UpdateTicketCommand): Ticket
+    fun updateTicket(
+        id: Long,
+        command: UpdateTicketCommand,
+    ): Ticket
 
     data class UpdateTicketCommand(
         val title: String? = null,

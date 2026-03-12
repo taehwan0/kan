@@ -13,14 +13,15 @@ data class BoardResponse(
     val updatedAt: LocalDateTime,
 ) {
     companion object {
-        fun from(board: Board) = BoardResponse(
-            id = board.id,
-            name = board.name,
-            description = board.description,
-            autoArchiveDays = board.autoArchiveDays,
-            createdBy = board.createdBy,
-            createdAt = board.createdAt,
-            updatedAt = board.updatedAt,
-        )
+        fun from(board: Board) =
+            BoardResponse(
+                id = board.id,
+                name = board.name,
+                description = board.description,
+                autoArchiveDays = board.autoArchiveDays,
+                createdBy = board.createdBy,
+                createdAt = board.createdAt,
+                updatedAt = board.updatedAt,
+            )
     }
 }

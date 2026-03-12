@@ -19,22 +19,22 @@ class MilestoneController(
     private val updateMilestoneUseCase: UpdateMilestoneUseCase,
     private val deleteMilestoneUseCase: DeleteMilestoneUseCase,
 ) {
-
     @PostMapping("/api/boards/{boardId}/milestones")
     @ResponseStatus(HttpStatus.CREATED)
     fun createMilestone(
         @PathVariable boardId: Long,
         @RequestBody request: CreateMilestoneRequest,
     ): MilestoneResponse {
-        val milestone = createMilestoneUseCase.createMilestone(
-            CreateMilestoneUseCase.CreateMilestoneCommand(
-                boardId = boardId,
-                title = request.title,
-                description = request.description,
-                dueDate = request.dueDate,
-                createdBy = UserContext.get(),
+        val milestone =
+            createMilestoneUseCase.createMilestone(
+                CreateMilestoneUseCase.CreateMilestoneCommand(
+                    boardId = boardId,
+                    title = request.title,
+                    description = request.description,
+                    dueDate = request.dueDate,
+                    createdBy = UserContext.get(),
+                ),
             )
-        )
         return MilestoneResponse.from(milestone)
     }
 
@@ -54,29 +54,32 @@ class MilestoneController(
     }
 
     @GetMapping("/api/milestones/{milestoneId}")
-    fun getMilestone(@PathVariable milestoneId: Long): MilestoneResponse {
-        return MilestoneResponse.from(getMilestoneUseCase.getMilestone(milestoneId))
-    }
+    fun getMilestone(
+        @PathVariable milestoneId: Long,
+    ): MilestoneResponse = MilestoneResponse.from(getMilestoneUseCase.getMilestone(milestoneId))
 
     @PutMapping("/api/milestones/{milestoneId}")
     fun updateMilestone(
         @PathVariable milestoneId: Long,
         @RequestBody request: UpdateMilestoneRequest,
     ): MilestoneResponse {
-        val milestone = updateMilestoneUseCase.updateMilestone(
-            milestoneId,
-            UpdateMilestoneUseCase.UpdateMilestoneCommand(
-                title = request.title,
-                description = request.description,
-                dueDate = request.dueDate,
+        val milestone =
+            updateMilestoneUseCase.updateMilestone(
+                milestoneId,
+                UpdateMilestoneUseCase.UpdateMilestoneCommand(
+                    title = request.title,
+                    description = request.description,
+                    dueDate = request.dueDate,
+                ),
             )
-        )
         return MilestoneResponse.from(milestone)
     }
 
     @DeleteMapping("/api/milestones/{milestoneId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun deleteMilestone(@PathVariable milestoneId: Long) {
+    fun deleteMilestone(
+        @PathVariable milestoneId: Long,
+    ) {
         deleteMilestoneUseCase.deleteMilestone(milestoneId)
     }
 }

@@ -15,20 +15,24 @@ import org.mockito.kotlin.*
 import java.time.LocalDateTime
 
 class LabelServiceTest {
-
     private val boardRepo: BoardRepository = mock()
     private val labelRepo: LabelRepository = mock()
     private val service = LabelService(boardRepo, labelRepo)
 
-    private fun board(id: Long = 1L) = Board(
-        id = id,
-        name = "Board $id",
-        createdBy = "user1",
-        createdAt = LocalDateTime.now(),
-        updatedAt = LocalDateTime.now(),
-    )
+    private fun board(id: Long = 1L) =
+        Board(
+            id = id,
+            name = "Board $id",
+            createdBy = "user1",
+            createdAt = LocalDateTime.now(),
+            updatedAt = LocalDateTime.now(),
+        )
 
-    private fun label(id: Long = 1L, boardId: Long = 1L, name: String = "Label $id") = Label(
+    private fun label(
+        id: Long = 1L,
+        boardId: Long = 1L,
+        name: String = "Label $id",
+    ) = Label(
         id = id,
         boardId = boardId,
         name = name,
@@ -47,12 +51,13 @@ class LabelServiceTest {
         val saved = label(id = 1L, boardId = boardId, name = "MyLabel")
         whenever(labelRepo.save(any())).thenReturn(saved)
 
-        val command = CreateLabelUseCase.CreateLabelCommand(
-            boardId = boardId,
-            name = "MyLabel",
-            color = "#FF0000",
-            createdBy = "user1",
-        )
+        val command =
+            CreateLabelUseCase.CreateLabelCommand(
+                boardId = boardId,
+                name = "MyLabel",
+                color = "#FF0000",
+                createdBy = "user1",
+            )
         val result = service.createLabel(command)
 
         verify(boardRepo).findById(boardId)
@@ -71,7 +76,7 @@ class LabelServiceTest {
                     boardId = 99L,
                     name = "X",
                     createdBy = "user1",
-                )
+                ),
             )
         }
     }
@@ -88,7 +93,7 @@ class LabelServiceTest {
                     boardId = boardId,
                     name = "Dup",
                     createdBy = "user1",
-                )
+                ),
             )
         }
     }
@@ -118,12 +123,13 @@ class LabelServiceTest {
 
     @Test
     fun `listLabels - 정상`() {
-        val page = Page(
-            items = listOf(label(1L), label(2L)),
-            total = 2L,
-            limit = 50,
-            offset = 0,
-        )
+        val page =
+            Page(
+                items = listOf(label(1L), label(2L)),
+                total = 2L,
+                limit = 50,
+                offset = 0,
+            )
         whenever(labelRepo.findByBoardId(1L, 50, 0)).thenReturn(page)
 
         val result = service.listLabels(1L, 50, 0)

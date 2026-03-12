@@ -21,21 +21,21 @@ class LabelController(
     private val deleteLabelUseCase: DeleteLabelUseCase,
     private val attachLabelUseCase: AttachLabelUseCase,
 ) {
-
     @PostMapping("/api/boards/{boardId}/labels")
     @ResponseStatus(HttpStatus.CREATED)
     fun createLabel(
         @PathVariable boardId: Long,
         @RequestBody request: CreateLabelRequest,
     ): LabelResponse {
-        val label = createLabelUseCase.createLabel(
-            CreateLabelUseCase.CreateLabelCommand(
-                boardId = boardId,
-                name = request.name,
-                color = request.color,
-                createdBy = UserContext.get(),
+        val label =
+            createLabelUseCase.createLabel(
+                CreateLabelUseCase.CreateLabelCommand(
+                    boardId = boardId,
+                    name = request.name,
+                    color = request.color,
+                    createdBy = UserContext.get(),
+                ),
             )
-        )
         return LabelResponse.from(label)
     }
 
@@ -55,28 +55,31 @@ class LabelController(
     }
 
     @GetMapping("/api/labels/{labelId}")
-    fun getLabel(@PathVariable labelId: Long): LabelResponse {
-        return LabelResponse.from(getLabelUseCase.getLabel(labelId))
-    }
+    fun getLabel(
+        @PathVariable labelId: Long,
+    ): LabelResponse = LabelResponse.from(getLabelUseCase.getLabel(labelId))
 
     @PutMapping("/api/labels/{labelId}")
     fun updateLabel(
         @PathVariable labelId: Long,
         @RequestBody request: UpdateLabelRequest,
     ): LabelResponse {
-        val label = updateLabelUseCase.updateLabel(
-            labelId,
-            UpdateLabelUseCase.UpdateLabelCommand(
-                name = request.name,
-                color = request.color,
+        val label =
+            updateLabelUseCase.updateLabel(
+                labelId,
+                UpdateLabelUseCase.UpdateLabelCommand(
+                    name = request.name,
+                    color = request.color,
+                ),
             )
-        )
         return LabelResponse.from(label)
     }
 
     @DeleteMapping("/api/labels/{labelId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun deleteLabel(@PathVariable labelId: Long) {
+    fun deleteLabel(
+        @PathVariable labelId: Long,
+    ) {
         deleteLabelUseCase.deleteLabel(labelId)
     }
 

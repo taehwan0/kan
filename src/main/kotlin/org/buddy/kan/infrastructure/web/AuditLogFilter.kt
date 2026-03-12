@@ -9,7 +9,6 @@ import org.springframework.web.filter.OncePerRequestFilter
 
 @Component
 class AuditLogFilter : OncePerRequestFilter() {
-
     private val log = LoggerFactory.getLogger(AuditLogFilter::class.java)
     private val writeMethods = setOf("POST", "PUT", "PATCH", "DELETE")
 

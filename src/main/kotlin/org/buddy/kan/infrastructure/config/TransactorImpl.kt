@@ -6,7 +6,6 @@ import org.springframework.transaction.annotation.Transactional
 
 @Component
 class TransactorImpl : Transactor {
-
     @Transactional
     override fun <T> withTransaction(block: () -> T): T = block()
 }

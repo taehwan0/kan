@@ -5,5 +5,8 @@ import org.buddy.kan.domain.ticket.Ticket
 import org.buddy.kan.domain.ticket.TicketFilter
 
 interface SearchUseCase {
-    fun search(query: String?, filter: TicketFilter): Page<Ticket>
+    fun search(
+        query: String?,
+        filter: TicketFilter,
+    ): Page<Ticket>
 }

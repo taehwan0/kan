@@ -20,18 +20,20 @@ class BoardController(
     private val updateBoardUseCase: UpdateBoardUseCase,
     private val deleteBoardUseCase: DeleteBoardUseCase,
 ) {
-
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    fun createBoard(@RequestBody request: CreateBoardRequest): BoardResponse {
-        val board = createBoardUseCase.createBoard(
-            CreateBoardUseCase.CreateBoardCommand(
-                name = request.name,
-                description = request.description,
-                autoArchiveDays = request.autoArchiveDays,
-                createdBy = UserContext.get(),
+    fun createBoard(
+        @RequestBody request: CreateBoardRequest,
+    ): BoardResponse {
+        val board =
+            createBoardUseCase.createBoard(
+                CreateBoardUseCase.CreateBoardCommand(
+                    name = request.name,
+                    description = request.description,
+                    autoArchiveDays = request.autoArchiveDays,
+                    createdBy = UserContext.get(),
+                ),
             )
-        )
         return BoardResponse.from(board)
     }
 
@@ -50,23 +52,24 @@ class BoardController(
     }
 
     @GetMapping("/{boardId}")
-    fun getBoard(@PathVariable boardId: Long): BoardResponse {
-        return BoardResponse.from(getBoardUseCase.getBoard(boardId))
-    }
+    fun getBoard(
+        @PathVariable boardId: Long,
+    ): BoardResponse = BoardResponse.from(getBoardUseCase.getBoard(boardId))
 
     @PutMapping("/{boardId}")
     fun updateBoard(
         @PathVariable boardId: Long,
         @RequestBody request: UpdateBoardRequest,
     ): BoardResponse {
-        val board = updateBoardUseCase.updateBoard(
-            boardId,
-            UpdateBoardUseCase.UpdateBoardCommand(
-                name = request.name,
-                description = request.description,
-                autoArchiveDays = request.autoArchiveDays,
+        val board =
+            updateBoardUseCase.updateBoard(
+                boardId,
+                UpdateBoardUseCase.UpdateBoardCommand(
+                    name = request.name,
+                    description = request.description,
+                    autoArchiveDays = request.autoArchiveDays,
+                ),
             )
-        )
         return BoardResponse.from(board)
     }
 

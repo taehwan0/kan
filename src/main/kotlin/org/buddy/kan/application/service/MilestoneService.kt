@@ -16,8 +16,10 @@ import org.springframework.stereotype.Service
 class MilestoneService(
     private val boardRepo: BoardRepository,
     private val milestoneRepo: MilestoneRepository,
-) : CreateMilestoneUseCase, GetMilestoneUseCase, UpdateMilestoneUseCase, DeleteMilestoneUseCase {
-
+) : CreateMilestoneUseCase,
+    GetMilestoneUseCase,
+    UpdateMilestoneUseCase,
+    DeleteMilestoneUseCase {
     override fun createMilestone(command: CreateMilestoneUseCase.CreateMilestoneCommand): Milestone {
         boardRepo.findById(command.boardId) ?: throw BoardException.NotFound(command.boardId)
         return milestoneRepo.save(
@@ -27,25 +29,29 @@ class MilestoneService(
                 description = command.description,
                 dueDate = command.dueDate,
                 createdBy = command.createdBy,
-            )
+            ),
         )
     }
 
-    override fun getMilestone(id: Long): Milestone {
-        return milestoneRepo.findById(id) ?: throw MilestoneException.NotFound(id)
-    }
+    override fun getMilestone(id: Long): Milestone = milestoneRepo.findById(id) ?: throw MilestoneException.NotFound(id)
 
-    override fun listMilestones(boardId: Long, limit: Int, offset: Int): Page<Milestone> {
-        return milestoneRepo.findByBoardId(boardId, limit, offset)
-    }
+    override fun listMilestones(
+        boardId: Long,
+        limit: Int,
+        offset: Int,
+    ): Page<Milestone> = milestoneRepo.findByBoardId(boardId, limit, offset)
 
-    override fun updateMilestone(id: Long, command: UpdateMilestoneUseCase.UpdateMilestoneCommand): Milestone {
+    override fun updateMilestone(
+        id: Long,
+        command: UpdateMilestoneUseCase.UpdateMilestoneCommand,
+    ): Milestone {
         val existing = milestoneRepo.findById(id) ?: throw MilestoneException.NotFound(id)
-        val updated = existing.copy(
-            title = command.title ?: existing.title,
-            description = command.description ?: existing.description,
-            dueDate = command.dueDate ?: existing.dueDate,
-        )
+        val updated =
+            existing.copy(
+                title = command.title ?: existing.title,
+                description = command.description ?: existing.description,
+                dueDate = command.dueDate ?: existing.dueDate,
+            )
         return milestoneRepo.update(updated)
     }
 

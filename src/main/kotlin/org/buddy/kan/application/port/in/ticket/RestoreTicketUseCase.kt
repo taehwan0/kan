@@ -3,5 +3,8 @@ package org.buddy.kan.application.port.`in`.ticket
 import org.buddy.kan.domain.ticket.Ticket
 
 interface RestoreTicketUseCase {
-    fun restoreTicket(id: Long, restoredBy: String): Ticket
+    fun restoreTicket(
+        id: Long,
+        restoredBy: String,
+    ): Ticket
 }
