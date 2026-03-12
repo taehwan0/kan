@@ -18,6 +18,7 @@ import org.buddy.kan.domain.ticket.Priority
 import org.buddy.kan.domain.ticket.TicketException
 import org.buddy.kan.domain.ticket.TicketFilter
 import org.buddy.kan.infrastructure.web.UserContext
+import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
 import java.time.LocalDate
@@ -36,7 +37,7 @@ class TicketController(
     @ResponseStatus(HttpStatus.CREATED)
     fun createTicket(
         @PathVariable boardId: Long,
-        @RequestBody request: CreateTicketRequest,
+        @Valid @RequestBody request: CreateTicketRequest,
     ): TicketResponse {
         val priority =
             try {
@@ -125,7 +126,7 @@ class TicketController(
     @PutMapping("/api/tickets/{ticketId}")
     fun updateTicket(
         @PathVariable ticketId: Long,
-        @RequestBody request: UpdateTicketRequest,
+        @Valid @RequestBody request: UpdateTicketRequest,
     ): TicketResponse {
         val priority =
             request.priority?.let {
@@ -154,7 +155,7 @@ class TicketController(
     @PatchMapping("/api/tickets/{ticketId}/move")
     fun moveTicket(
         @PathVariable ticketId: Long,
-        @RequestBody request: MoveTicketRequest,
+        @Valid @RequestBody request: MoveTicketRequest,
     ): TicketResponse {
         val ticket = moveTicketUseCase.moveTicket(ticketId, request.columnId, UserContext.get())
         return TicketResponse.from(ticket)

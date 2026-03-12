@@ -5,6 +5,7 @@ import org.buddy.kan.adapter.`in`.web.dto.CreateColumnRequest
 import org.buddy.kan.application.port.`in`.column.CreateColumnUseCase
 import org.buddy.kan.application.port.`in`.column.DeleteColumnUseCase
 import org.buddy.kan.application.port.`in`.column.GetColumnUseCase
+import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
 
@@ -23,7 +24,7 @@ class ColumnController(
     @ResponseStatus(HttpStatus.CREATED)
     fun createColumn(
         @PathVariable boardId: Long,
-        @RequestBody request: CreateColumnRequest,
+        @Valid @RequestBody request: CreateColumnRequest,
     ): ColumnResponse {
         val column = createColumnUseCase.createColumn(boardId, request.name, request.position)
         return ColumnResponse.from(column)

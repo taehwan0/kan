@@ -9,6 +9,7 @@ import org.buddy.kan.application.port.`in`.milestone.GetMilestoneUseCase
 import org.buddy.kan.application.port.`in`.milestone.UpdateMilestoneUseCase
 import org.buddy.kan.domain.common.Page
 import org.buddy.kan.infrastructure.web.UserContext
+import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
 
@@ -23,7 +24,7 @@ class MilestoneController(
     @ResponseStatus(HttpStatus.CREATED)
     fun createMilestone(
         @PathVariable boardId: Long,
-        @RequestBody request: CreateMilestoneRequest,
+        @Valid @RequestBody request: CreateMilestoneRequest,
     ): MilestoneResponse {
         val milestone =
             createMilestoneUseCase.createMilestone(
@@ -61,7 +62,7 @@ class MilestoneController(
     @PutMapping("/api/milestones/{milestoneId}")
     fun updateMilestone(
         @PathVariable milestoneId: Long,
-        @RequestBody request: UpdateMilestoneRequest,
+        @Valid @RequestBody request: UpdateMilestoneRequest,
     ): MilestoneResponse {
         val milestone =
             updateMilestoneUseCase.updateMilestone(

@@ -9,6 +9,7 @@ import org.buddy.kan.application.port.`in`.board.GetBoardUseCase
 import org.buddy.kan.application.port.`in`.board.UpdateBoardUseCase
 import org.buddy.kan.domain.common.Page
 import org.buddy.kan.infrastructure.web.UserContext
+import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
 
@@ -23,7 +24,7 @@ class BoardController(
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fun createBoard(
-        @RequestBody request: CreateBoardRequest,
+        @Valid @RequestBody request: CreateBoardRequest,
     ): BoardResponse {
         val board =
             createBoardUseCase.createBoard(
@@ -59,7 +60,7 @@ class BoardController(
     @PutMapping("/{boardId}")
     fun updateBoard(
         @PathVariable boardId: Long,
-        @RequestBody request: UpdateBoardRequest,
+        @Valid @RequestBody request: UpdateBoardRequest,
     ): BoardResponse {
         val board =
             updateBoardUseCase.updateBoard(

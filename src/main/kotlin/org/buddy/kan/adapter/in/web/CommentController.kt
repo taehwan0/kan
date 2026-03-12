@@ -9,6 +9,7 @@ import org.buddy.kan.application.port.`in`.comment.GetCommentUseCase
 import org.buddy.kan.application.port.`in`.comment.UpdateCommentUseCase
 import org.buddy.kan.domain.common.Page
 import org.buddy.kan.infrastructure.web.UserContext
+import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
 
@@ -23,7 +24,7 @@ class CommentController(
     @ResponseStatus(HttpStatus.CREATED)
     fun createComment(
         @PathVariable ticketId: Long,
-        @RequestBody request: CreateCommentRequest,
+        @Valid @RequestBody request: CreateCommentRequest,
     ): CommentResponse {
         val comment =
             createCommentUseCase.createComment(
@@ -59,7 +60,7 @@ class CommentController(
     @PutMapping("/api/comments/{commentId}")
     fun updateComment(
         @PathVariable commentId: Long,
-        @RequestBody request: UpdateCommentRequest,
+        @Valid @RequestBody request: UpdateCommentRequest,
     ): CommentResponse = CommentResponse.from(updateCommentUseCase.updateComment(commentId, request.body))
 
     @DeleteMapping("/api/comments/{commentId}")

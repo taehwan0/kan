@@ -10,6 +10,7 @@ import org.buddy.kan.application.port.`in`.label.GetLabelUseCase
 import org.buddy.kan.application.port.`in`.label.UpdateLabelUseCase
 import org.buddy.kan.domain.common.Page
 import org.buddy.kan.infrastructure.web.UserContext
+import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
 
@@ -25,7 +26,7 @@ class LabelController(
     @ResponseStatus(HttpStatus.CREATED)
     fun createLabel(
         @PathVariable boardId: Long,
-        @RequestBody request: CreateLabelRequest,
+        @Valid @RequestBody request: CreateLabelRequest,
     ): LabelResponse {
         val label =
             createLabelUseCase.createLabel(
@@ -62,7 +63,7 @@ class LabelController(
     @PutMapping("/api/labels/{labelId}")
     fun updateLabel(
         @PathVariable labelId: Long,
-        @RequestBody request: UpdateLabelRequest,
+        @Valid @RequestBody request: UpdateLabelRequest,
     ): LabelResponse {
         val label =
             updateLabelUseCase.updateLabel(
