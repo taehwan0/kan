@@ -16,30 +16,46 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 
 @RestControllerAdvice
 class GlobalExceptionHandler {
-
     private val log = LoggerFactory.getLogger(GlobalExceptionHandler::class.java)
 
-    @ExceptionHandler(BoardException.NotFound::class, ColumnException.NotFound::class,
-        TicketException.NotFound::class, MilestoneException.NotFound::class,
-        LabelException.NotFound::class, CommentException.NotFound::class,
-        HistoryException.NotFound::class)
+    @ExceptionHandler(
+        BoardException.NotFound::class,
+        ColumnException.NotFound::class,
+        TicketException.NotFound::class,
+        MilestoneException.NotFound::class,
+        LabelException.NotFound::class,
+        CommentException.NotFound::class,
+        HistoryException.NotFound::class,
+    )
     fun handleNotFound(ex: RuntimeException): ResponseEntity<ErrorResponse> =
         errorResponse(HttpStatus.NOT_FOUND, "NOT_FOUND", ex.message ?: "not found")
 
-    @ExceptionHandler(BoardException.DuplicateName::class, LabelException.DuplicateName::class,
-        LabelException.AlreadyAttached::class, ColumnException.DuplicateName::class)
+    @ExceptionHandler(
+        BoardException.DuplicateName::class,
+        LabelException.DuplicateName::class,
+        LabelException.AlreadyAttached::class,
+        ColumnException.DuplicateName::class,
+    )
     fun handleConflict(ex: RuntimeException): ResponseEntity<ErrorResponse> =
         errorResponse(HttpStatus.CONFLICT, "CONFLICT", ex.message ?: "conflict")
 
-    @ExceptionHandler(BoardException.ForceDeleteRequired::class, TicketException.HardDeleteRequiresFlag::class,
-        TicketException.InvalidPriority::class, TicketException.AlreadyDeleted::class,
-        TicketException.NotDeleted::class)
+    @ExceptionHandler(
+        BoardException.ForceDeleteRequired::class,
+        TicketException.HardDeleteRequiresFlag::class,
+        TicketException.InvalidPriority::class,
+        TicketException.AlreadyDeleted::class,
+        TicketException.NotDeleted::class,
+    )
     fun handleValidationError(ex: RuntimeException): ResponseEntity<ErrorResponse> =
         errorResponse(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", ex.message ?: "validation error")
 
-    @ExceptionHandler(ColumnException.SystemColumnImmutable::class, ColumnException.InvalidPosition::class,
-        TicketException.ParentDepthExceeded::class, TicketException.SelfParentReference::class,
-        TicketException.CrossBoardMove::class)
+    @ExceptionHandler(
+        ColumnException.SystemColumnImmutable::class,
+        ColumnException.InvalidPosition::class,
+        TicketException.ParentDepthExceeded::class,
+        TicketException.SelfParentReference::class,
+        TicketException.CrossBoardMove::class,
+    )
     fun handleConstraintError(ex: RuntimeException): ResponseEntity<ErrorResponse> =
         errorResponse(HttpStatus.UNPROCESSABLE_ENTITY, "CONSTRAINT_ERROR", ex.message ?: "constraint error")
 
@@ -56,9 +72,19 @@ class GlobalExceptionHandler {
         return errorResponse(HttpStatus.INTERNAL_SERVER_ERROR, "DB_ERROR", "internal server error")
     }
 
-    private fun errorResponse(status: HttpStatus, code: String, message: String) =
-        ResponseEntity.status(status).body(ErrorResponse(ErrorBody(code, message)))
+    private fun errorResponse(
+        status: HttpStatus,
+        code: String,
+        message: String,
+    ) = ResponseEntity.status(status).body(ErrorResponse(ErrorBody(code, message)))
 }
 
-data class ErrorResponse(val error: ErrorBody)
-data class ErrorBody(val code: String, val message: String, val details: Map<String, Any?> = emptyMap())
+data class ErrorResponse(
+    val error: ErrorBody,
+)
+
+data class ErrorBody(
+    val code: String,
+    val message: String,
+    val details: Map<String, Any?> = emptyMap(),
+)
